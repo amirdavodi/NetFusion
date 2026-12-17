@@ -12,7 +12,7 @@ data class SpeedResult(
     val idleMs: Double?, val loadedMs: Double?, val jitterMs: Double?
 )
 
-data class DayUsage(val day: String, val mobile: Long, val other: Long)
+data class DayUsage(val day: String, val mobile: Long, val other: Long, val down: Long, val up: Long)
 
 /** Local persistence. Nothing here ever leaves the device. */
 class Store(context: Context) {
@@ -56,18 +56,18 @@ class Store(context: Context) {
         val o = JSONObject(p.getString("usage", "{}")!!)
         o.keys().asSequence().map {
             val v = o.getJSONArray(it)
-            DayUsage(it, v.getLong(0), v.getLong(1))
+            DayUsage(it, v.getLong(0), v.getLong(1), v.optLong(2), v.optLong(3))
         }.sortedByDescending { it.day }.toList()
     }.getOrDefault(emptyList())
 
-    fun addUsage(mobile: Long, other: Long) {
+    fun addUsage(mobile: Long, other: Long, down: Long, up: Long) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val all = (usage().associateBy { it.day }).toMutableMap()
-        val old = all[today] ?: DayUsage(today, 0, 0)
-        all[today] = DayUsage(today, old.mobile + mobile, old.other + other)
+        val old = all[today] ?: DayUsage(today, 0, 0, 0, 0)
+        all[today] = DayUsage(today, old.mobile + mobile, old.other + other, old.down + down, old.up + up)
         val o = JSONObject()
         all.values.sortedByDescending { it.day }.take(31).forEach {
-            o.put(it.day, JSONArray().put(it.mobile).put(it.other))
+            o.put(it.day, JSONArray().put(it.mobile).put(it.other).put(it.down).put(it.up))
         }
         p.edit().putString("usage", o.toString()).apply()
     }

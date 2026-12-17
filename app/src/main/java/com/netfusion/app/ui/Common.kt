@@ -29,7 +29,7 @@ val LocalPersian = staticCompositionLocalOf { false }
 fun tr(en: String, fa: String) = if (LocalPersian.current) fa else en
 
 /** A dash means "not measured". Never substitute a number. */
-fun num(v: Double?, decimals: Int = 1) = if (v == null) "—" else String.format(Locale.US, "%.${decimals}f", v)
+fun num(v: Double?, decimals: Int = 1) = if (v == null) "N/A" else String.format(Locale.US, "%.${decimals}f", v)
 
 fun bytes(v: Long) = when {
     v >= 1_000_000_000 -> num(v / 1e9, 2) + " GB"

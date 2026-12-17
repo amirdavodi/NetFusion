@@ -97,7 +97,7 @@ class Engine private constructor(context: Context) {
                 if (supported) {
                     val total = (newRx - rx) + (newTx - tx)
                     val m = (newMobile - mobile).coerceIn(0, total.coerceAtLeast(0))
-                    store.addUsage(m, (total - m).coerceAtLeast(0))
+                    store.addUsage(m, (total - m).coerceAtLeast(0), newRx - rx, newTx - tx)
                     usage = store.usage()
                 }
                 samples = (samples + Sample(

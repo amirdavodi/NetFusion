@@ -35,16 +35,17 @@ fun DashboardScreen(engine: Engine) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("NETFUSION", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Note("One Connection. Multiple Paths. Better Internet.")
         }
         item {
             Card(highlight = online) {
                 Text(status, color = if (status == tr("Connected", "متصل")) Green else Amber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Info(tr("Active connections", "اتصال‌های فعال"), engine.paths.size.toString())
-                Info(tr("Network health", "امتیاز سلامت"), health?.let { "$it / 100" } ?: "—")
+                Info(tr("Network health", "امتیاز سلامت"), health?.let { "$it / 100" } ?: "N/A")
                 Info(tr("Monitoring time", "مدت پایش"), if (engine.monitoring) {
                     val s = ((if (end > 0) end else SystemClock.elapsedRealtime()) - engine.startedAt).coerceAtLeast(0) / 1000
                     "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
-                } else "—")
+                } else "N/A")
                 Info(tr("Another VPN active", "VPN دیگر فعال"), if (engine.vpn) tr("Yes", "بله") else tr("No", "خیر"))
                 Info(tr("NetFusion tunnel / bonding", "تونل و ترکیب NetFusion"), tr("Not built yet", "هنوز ساخته نشده"))
                 Button(onClick = engine::toggleMonitoring, modifier = Modifier.fillMaxWidth()) {

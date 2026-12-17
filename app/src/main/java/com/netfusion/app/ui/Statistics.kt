@@ -28,6 +28,8 @@ fun StatisticsScreen(engine: Engine) {
                 Info(tr("Last day used", "آخرین روز"), bytes(total(1)))
                 Info(tr("Last 7 active days", "۷ روز فعال اخیر"), bytes(total(7)))
                 Info(tr("Last 31 active days", "۳۱ روز فعال اخیر"), bytes(total(31)))
+                Info(tr("Downloaded", "دانلود"), bytes(engine.usage.sumOf { it.down }))
+                Info(tr("Uploaded", "آپلود"), bytes(engine.usage.sumOf { it.up }))
                 Info(tr("Mobile data", "دیتای موبایل"), bytes(engine.usage.sumOf { it.mobile }))
                 Info(tr("Wi-Fi and other", "وای‌فای و سایر"), bytes(engine.usage.sumOf { it.other }))
                 Note(tr("Counted only while the app is open and monitoring.", "فقط وقتی برنامه باز و در حال پایش است حساب می‌شود."))
@@ -50,8 +52,8 @@ fun StatisticsScreen(engine: Engine) {
                         engine.results.forEach {
                             appendLine("${format.format(Date(it.time))},${it.path},${it.downMbps ?: ""},${it.upMbps ?: ""},${it.idleMs ?: ""},${it.loadedMs ?: ""},${it.jitterMs ?: ""}")
                         }
-                        appendLine("day,mobile_bytes,other_bytes")
-                        engine.usage.forEach { appendLine("${it.day},${it.mobile},${it.other}") }
+                        appendLine("day,mobile_bytes,other_bytes,down_bytes,up_bytes")
+                        engine.usage.forEach { appendLine("${it.day},${it.mobile},${it.other},${it.down},${it.up}") }
                     }
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, csv)
                     context.startActivity(Intent.createChooser(send, exportTitle))

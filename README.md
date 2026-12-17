@@ -2,7 +2,7 @@
 
 Android network monitoring app, built toward multi-path bonding.
 
-## 0.2.0 Beta (Milestone 1)
+## 0.2.1 Beta (Milestone 1)
 - Real ping, jitter, probe failure rate and device throughput with live charts
 - All networks Android exposes, measured per path; optional mobile data alongside Wi-Fi
 - Speed test per path, or on all paths at the same time

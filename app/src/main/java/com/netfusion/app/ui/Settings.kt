@@ -1,5 +1,8 @@
 package com.netfusion.app.ui
 
+import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -11,6 +14,7 @@ import com.netfusion.app.Engine
 
 @Composable
 fun SettingsScreen(engine: Engine) {
+    val context = LocalContext.current
     var host by remember { mutableStateOf(engine.host) }
     var confirm by remember { mutableStateOf(false) }
     val valid = Regex("[A-Za-z0-9.:-]{3,100}").matches(host.trim())
@@ -65,7 +69,49 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title("NetFusion 0.2.0 Beta")
+                Title(tr("Battery", "باتری"))
+                Note(tr("Monitoring stops when the app is not on screen. A longer interval saves battery.", "وقتی برنامه روی صفحه نیست پایش متوقف می‌شود. فاصله‌ی بیشتر باتری کمتری مصرف می‌کند."))
+                OutlinedButton(onClick = {
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+                }) { Text(tr("Battery settings", "تنظیمات باتری")) }
+            }
+        }
+        item {
+            Card {
+                Title(tr("Diagnostics", "عیب‌یابی"))
+                Note(tr("Shares app, device and connection types. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
+                OutlinedButton(onClick = {
+                    val report = "NetFusion 0.2.1\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                        "${Build.MANUFACTURER} ${Build.MODEL}\nVPN: ${engine.vpn}\n" +
+                        engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" }
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+                    context.startActivity(Intent.createChooser(send, null))
+                }) { Text(tr("Share report", "ارسال گزارش")) }
+            }
+        }
+        item {
+            Card {
+                Title(tr("Coming soon", "به‌زودی"))
+                listOf(
+                    tr("Account and subscription", "حساب کاربری و اشتراک"), tr("Theme", "پوسته"),
+                    tr("Notifications", "اعلان‌ها"), tr("VPN settings", "تنظیمات VPN"),
+                    tr("Server selection", "انتخاب سرور"), tr("Connection priority", "اولویت اتصال‌ها"),
+                    tr("Data limits", "محدودیت حجم"), tr("Auto connect", "اتصال خودکار")
+                ).forEach { Info(it, tr("Not available", "غیرفعال")) }
+            }
+        }
+        item {
+            Card {
+                Title(tr("Terms of use (beta)", "شرایط استفاده (بتا)"))
+                Note(tr(
+                    "Test software provided as is, without warranty. It does not protect or encrypt your connection. Speed tests use your data plan and you are responsible for any charges.",
+                    "نرم‌افزار آزمایشی است و بدون ضمانت ارائه می‌شود. از اتصال شما محافظت یا آن را رمزنگاری نمی‌کند. تست سرعت حجم مصرف می‌کند و هزینه‌ی آن با شماست."
+                ))
+            }
+        }
+        item {
+            Card {
+                Title("NetFusion 0.2.1 Beta")
                 Text(tr("Internet bonding and VPN are not part of this version.", "ترکیب اینترنت و VPN در این نسخه وجود ندارد."), color = Amber, fontSize = 12.sp)
             }
         }

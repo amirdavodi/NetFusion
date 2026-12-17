@@ -6,7 +6,7 @@ on:
     branches: [ "main" ]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -39,12 +39,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NetFusion-debug-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 -I ci/smoke.py app-debug.apk
+
+  release:
+    needs: smoke
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NetFusion-debug-apk
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk NetFusion.apk
-          gh release create "v0.2.0-build${{ github.run_number }}" NetFusion.apk \
-            --title "NetFusion 0.2.0 (build ${{ github.run_number }})" \
+          cp app-debug.apk NetFusion.apk
+          gh release create "v0.2.1-build${{ github.run_number }}" NetFusion.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "NetFusion 0.2.1 (build ${{ github.run_number }})" \
             --notes "Beta: real network monitoring and speed tests. No VPN or bonding yet." \
             --target "$GITHUB_SHA" --latest
