@@ -162,24 +162,31 @@ class Engine private constructor(context: Context) {
         val jobs = targets.flatMapIndexed { i, p ->
             List(3) { launch { work(p.network, end, limitPerPath, counters[i]) } }
         }
+        // Time the last stream to finish, independently of how long a ping takes.
+        val finishedAt = AtomicLong(start)
+        jobs.forEach { job -> job.invokeOnCompletion { finishedAt.set(System.currentTimeMillis()) } }
         val pings = mutableListOf<Double?>()
+        val pinger = launch {
+            while (isActive) {
+                delay(500)
+                pings += Measure.tcpPing(targets.first().network, host)
+            }
+        }
         var lastTotal = 0L
         var lastAt = start
-        var finishedAt = start
         while (jobs.any { it.isActive }) {
             delay(500)
             val now = System.currentTimeMillis()
             val total = counters.sumOf { it.get() }
-            if (total > lastTotal) finishedAt = now
             test = TestState(true, phase, Metrics.mbps(total - lastTotal, now - lastAt))
             lastTotal = total
             lastAt = now
-            pings += Measure.tcpPing(targets.first().network, host)
         }
+        pinger.cancelAndJoin()
         val total = counters.sumOf { it.get() }
         // A combined result is only valid when every path really carried traffic.
         val valid = counters.all { it.get() > 0 }
-        (if (valid) Metrics.mbps(total, finishedAt - start) else null) to Metrics.stats(pings).latencyMs
+        (if (valid) Metrics.mbps(total, finishedAt.get() - start) else null) to Metrics.stats(pings).latencyMs
     }
 
     fun cancelTest() {
