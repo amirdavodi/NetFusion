@@ -84,7 +84,7 @@ class BondService : VpnService() {
         fun sync(current: List<PathInfo>) {
             val ids = current.map { it.id }.toSet()
             links.keys.filter { it !in ids }.forEach { links.remove(it)?.socket?.close() }
-            current.filter { it.id !in links }.forEach { info ->
+            current.filter { !links.containsKey(it.id) }.forEach { info ->
                 val socket = DatagramSocket()
                 try {
                     check(protect(socket))
