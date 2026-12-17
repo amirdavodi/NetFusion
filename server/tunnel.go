@@ -1,0 +1,273 @@
+package main
+
+import (
+	"crypto/cipher"
+	"encoding/binary"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+type session struct {
+	id    uint64
+	user  string
+	key   []byte
+	aead  cipher.AEAD
+	ip    netip.Addr
+	mode  byte
+	paths map[byte]*pathState
+	addrs map[byte]netip.AddrPort
+	recv  map[byte]uint64
+	in    window // datagram counters
+	data  window // data sequence numbers
+	order reorder
+	out   uint64
+	seq   uint32
+	last  time.Time
+	bytes int64 // not yet charged to the user
+}
+
+type Tunnel struct {
+	mu    sync.Mutex
+	conn  *net.UDPConn
+	tun   io.ReadWriter
+	port  int
+	store *Store
+	byID  map[uint64]*session
+	byIP  map[netip.Addr]*session
+}
+
+func newTunnel(conn *net.UDPConn, tun io.ReadWriter, store *Store) *Tunnel {
+	return &Tunnel{
+		conn: conn, tun: tun, store: store, port: conn.LocalAddr().(*net.UDPAddr).Port,
+		byID: map[uint64]*session{}, byIP: map[netip.Addr]*session{},
+	}
+}
+
+// newSession allows one live session per account.
+func (t *Tunnel) newSession(user string) (*session, error) {
+	t.drop(user)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var ip netip.Addr
+	for i := 2; i < 65000; i++ {
+		a := netip.AddrFrom4([4]byte{10, 66, byte(i >> 8), byte(i)})
+		if t.byIP[a] == nil {
+			ip = a
+			break
+		}
+	}
+	if !ip.IsValid() {
+		return nil, errors.New("server is full")
+	}
+	s := &session{
+		id: binary.BigEndian.Uint64(randomBytes(8)), user: user, key: randomBytes(32), ip: ip,
+		paths: map[byte]*pathState{}, addrs: map[byte]netip.AddrPort{}, recv: map[byte]uint64{}, last: time.Now(),
+	}
+	aead, err := newAEAD(s.key)
+	if err != nil {
+		return nil, err
+	}
+	s.aead = aead
+	s.order.deliver = func(p []byte) { _, _ = t.tun.Write(p) }
+	t.byID[s.id], t.byIP[ip] = s, s
+	return s, nil
+}
+
+func (t *Tunnel) remove(s *session) {
+	t.charge(s)
+	delete(t.byID, s.id)
+	delete(t.byIP, s.ip)
+}
+
+func (t *Tunnel) drop(user string) {
+	// Must not be called while holding the store lock.
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, s := range t.byID {
+		if s.user == user {
+			delete(t.byID, s.id)
+			delete(t.byIP, s.ip)
+		}
+	}
+}
+
+func (t *Tunnel) charge(s *session) {
+	n, user := s.bytes, s.user
+	s.bytes = 0
+	go func() {
+		t.store.mu.Lock()
+		defer t.store.mu.Unlock()
+		if u := t.store.db.Users[user]; u != nil {
+			u.Used += n
+		}
+	}()
+}
+
+func (t *Tunnel) send(s *session, p *pathState, typ byte, plain []byte) {
+	s.out++
+	pkt := seal(s.aead, dirServer, typ, s.id, s.out, plain)
+	p.sent += uint64(len(pkt))
+	_, _ = t.conn.WriteToUDPAddrPort(pkt, s.addrs[p.id])
+}
+
+// receive handles one datagram from a client.
+func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
+	if len(pkt) < headerLen {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := t.byID[binary.BigEndian.Uint64(pkt[1:])]
+	if s == nil {
+		return
+	}
+	typ, counter, plain, err := open(s.aead, dirClient, pkt)
+	if err != nil || !s.in.accept(counter) || len(plain) < 1 {
+		return
+	}
+	now := time.Now()
+	s.last = now
+	id := plain[0]
+	p := s.paths[id]
+	if p == nil {
+		if len(s.paths) >= 8 {
+			return
+		}
+		p = &pathState{id: id, weight: 1, active: true}
+		s.paths[id] = p
+	}
+	p.lastSeen = now
+	s.addrs[id] = from
+	s.recv[id] += uint64(len(pkt))
+
+	switch typ {
+	case typePing:
+		if len(plain) < 21 {
+			return
+		}
+		s.mode = plain[1]
+		p.active = plain[2] == 1
+		p.adapt(float64(binary.BigEndian.Uint16(plain[3:])), binary.BigEndian.Uint64(plain[13:]))
+		pong := make([]byte, 17)
+		pong[0] = id
+		copy(pong[1:9], plain[5:13])
+		binary.BigEndian.PutUint64(pong[9:], s.recv[id])
+		t.send(s, p, typePong, pong)
+	case typeData:
+		if len(plain) < 25 {
+			return
+		}
+		seq := binary.BigEndian.Uint32(plain[1:])
+		ip := plain[5:]
+		// IPv4 only, from the assigned address, never to another client.
+		if ip[0]>>4 != 4 || netip.AddrFrom4([4]byte(ip[12:16])) != s.ip || (ip[16] == 10 && ip[17] == 66) {
+			return
+		}
+		if !s.data.accept(uint64(seq)) {
+			return
+		}
+		s.bytes += int64(len(ip))
+		s.order.push(seq, ip, now)
+	}
+}
+
+// forward sends a packet read from the TUN device to its client.
+func (t *Tunnel) forward(ip []byte) {
+	if len(ip) < 20 || ip[0]>>4 != 4 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := t.byIP[netip.AddrFrom4([4]byte(ip[16:20]))]
+	if s == nil {
+		return
+	}
+	var list []*pathState
+	for _, p := range s.paths {
+		list = append(list, p)
+	}
+	chosen := choose(list, s.mode, len(ip), time.Now())
+	if len(chosen) == 0 {
+		return
+	}
+	plain := make([]byte, 5+len(ip))
+	binary.BigEndian.PutUint32(plain[1:], s.seq)
+	s.seq++
+	copy(plain[5:], ip)
+	for _, p := range chosen {
+		plain[0] = p.id
+		t.send(s, p, typeData, plain)
+	}
+	s.bytes += int64(len(ip))
+}
+
+func (t *Tunnel) stats() []map[string]any {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := []map[string]any{}
+	for _, s := range t.byID {
+		paths := []map[string]any{}
+		for id, p := range s.paths {
+			paths = append(paths, map[string]any{"id": id, "rtt": p.rtt, "up": s.recv[id], "down": p.sent})
+		}
+		out = append(out, map[string]any{"username": s.user, "paths": paths})
+	}
+	return out
+}
+
+func (t *Tunnel) sweep() {
+	for i := 1; ; i++ {
+		time.Sleep(20 * time.Millisecond)
+		now := time.Now()
+		t.mu.Lock()
+		for _, s := range t.byID {
+			s.order.drain(now)
+		}
+		if i%250 == 0 { // every 5 seconds: quota, expiry, idle sessions
+			for _, s := range t.byID {
+				u, ok := t.store.get(s.user)
+				u.Used += s.bytes
+				if !ok || !u.active(now) || now.Sub(s.last) > 3*time.Minute {
+					t.remove(s)
+				} else {
+					t.charge(s)
+				}
+			}
+		}
+		t.mu.Unlock()
+		if i%1500 == 0 {
+			t.store.mu.Lock()
+			if err := t.store.save(); err != nil {
+				log.Println("save:", err)
+			}
+			t.store.mu.Unlock()
+		}
+	}
+}
+
+func (t *Tunnel) run() {
+	go t.sweep()
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, err := t.tun.Read(buf)
+			if err != nil {
+				log.Fatal("tun: ", err)
+			}
+			t.forward(buf[:n])
+		}
+	}()
+	buf := make([]byte, 2048)
+	for {
+		n, from, err := t.conn.ReadFromUDPAddrPort(buf)
+		if err != nil {
+			log.Fatal("udp: ", err)
+		}
+		t.receive(append([]byte(nil), buf[:n]...), from)
+	}
+}

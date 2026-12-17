@@ -40,6 +40,11 @@ fun ConnectionsScreen(engine: Engine) {
                     OutlinedButton(onClick = engine::cancelTest) { Text(tr("Cancel", "لغو")) }
                 } else {
                     if (test.failed) Text(tr("Test failed: the server could not be reached.", "تست ناموفق بود: سرور در دسترس نیست."), color = Amber, fontSize = 12.sp)
+                    if (com.netfusion.app.tunnel.Tunnel.phase == com.netfusion.app.tunnel.Phase.ON) {
+                        Button(onClick = engine::runTunnelTest, modifier = Modifier.fillMaxWidth()) {
+                            Text(tr("Test through NetFusion", "تست از داخل NetFusion"))
+                        }
+                    }
                     Button(
                         onClick = { engine.runTest(engine.paths, true) },
                         enabled = engine.paths.size > 1, modifier = Modifier.fillMaxWidth()

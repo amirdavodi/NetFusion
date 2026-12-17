@@ -16,6 +16,7 @@ import com.netfusion.app.Engine
 fun SettingsScreen(engine: Engine) {
     val context = LocalContext.current
     var host by remember { mutableStateOf(engine.host) }
+    var bond by remember { mutableStateOf(engine.store.bondCellular) }
     var confirm by remember { mutableStateOf(false) }
     val valid = Regex("[A-Za-z0-9.:-]{3,100}").matches(host.trim())
 
@@ -62,8 +63,8 @@ fun SettingsScreen(engine: Engine) {
             Card {
                 Title(tr("Privacy", "حریم خصوصی"))
                 Note(tr(
-                    "No account, ads or analytics. Settings and history stay on this phone. Ping requests go to your chosen server and speed tests go to speed.cloudflare.com, which can see your IP address.",
-                    "بدون حساب، تبلیغ یا آمارگیری. تنظیمات و تاریخچه روی همین گوشی می‌ماند. پینگ به سرور انتخابی و تست سرعت به speed.cloudflare.com فرستاده می‌شود و آن‌ها IP شما را می‌بینند."
+                    "No ads or analytics. Your account lives on the server you choose. Settings and history stay on this phone. Ping requests go to your chosen server and speed tests go to speed.cloudflare.com, which can see your IP address.",
+                    "بدون تبلیغ یا آمارگیری. حساب روی سرور انتخابی شماست. تنظیمات و تاریخچه روی همین گوشی می‌ماند. پینگ به سرور انتخابی و تست سرعت به speed.cloudflare.com فرستاده می‌شود و آن‌ها IP شما را می‌بینند."
                 ))
             }
         }
@@ -81,7 +82,7 @@ fun SettingsScreen(engine: Engine) {
                 Title(tr("Diagnostics", "عیب‌یابی"))
                 Note(tr("Shares app, device and connection types. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
                 OutlinedButton(onClick = {
-                    val report = "NetFusion 0.2.1\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                    val report = "NetFusion 0.3.0\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}\nVPN: ${engine.vpn}\n" +
                         engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" }
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
@@ -91,28 +92,27 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title(tr("Coming soon", "به‌زودی"))
-                listOf(
-                    tr("Account and subscription", "حساب کاربری و اشتراک"), tr("Theme", "پوسته"),
-                    tr("Notifications", "اعلان‌ها"), tr("VPN settings", "تنظیمات VPN"),
-                    tr("Server selection", "انتخاب سرور"), tr("Connection priority", "اولویت اتصال‌ها"),
-                    tr("Data limits", "محدودیت حجم"), tr("Auto connect", "اتصال خودکار")
-                ).forEach { Info(it, tr("Not available", "غیرفعال")) }
+                Title(tr("VPN settings", "تنظیمات VPN"))
+                Row {
+                    Column(Modifier.weight(1f)) { Note(tr("Use mobile data together with Wi-Fi when connected", "هنگام اتصال، دیتا را همراه وای‌فای استفاده کن")) }
+                    Switch(checked = bond, onCheckedChange = { bond = it; engine.store.bondCellular = it })
+                }
+                Note(tr("Applies the next time you connect.", "از اتصال بعدی اعمال می‌شود."))
             }
         }
         item {
             Card {
                 Title(tr("Terms of use (beta)", "شرایط استفاده (بتا)"))
                 Note(tr(
-                    "Test software provided as is, without warranty. It does not protect or encrypt your connection. Speed tests use your data plan and you are responsible for any charges.",
-                    "نرم‌افزار آزمایشی است و بدون ضمانت ارائه می‌شود. از اتصال شما محافظت یا آن را رمزنگاری نمی‌کند. تست سرعت حجم مصرف می‌کند و هزینه‌ی آن با شماست."
+                    "Test software provided as is, without warranty. While connected, your traffic passes through the server you signed in to, and its operator can see which sites you reach. Use of this app and mobile data charges are your responsibility.",
+                    "نرم‌افزار آزمایشی است و بدون ضمانت ارائه می‌شود. هنگام اتصال، ترافیک شما از سروری که وارد آن شده‌اید می‌گذرد و گرداننده‌ی آن می‌تواند سایت‌های مقصد را ببیند. مسئولیت استفاده و هزینه‌ی دیتا با شماست."
                 ))
             }
         }
         item {
             Card {
-                Title("NetFusion 0.2.1 Beta")
-                Text(tr("Internet bonding and VPN are not part of this version.", "ترکیب اینترنت و VPN در این نسخه وجود ندارد."), color = Amber, fontSize = 12.sp)
+                Title("NetFusion 0.3.0 Beta")
+                Note("One Connection. Multiple Paths. Better Internet.")
             }
         }
     }

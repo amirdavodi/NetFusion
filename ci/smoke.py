@@ -1,54 +1,147 @@
-"""Installs the APK on an emulator, visits every screen, switches to Persian, fails on a crash."""
-import re, subprocess, sys, time
+"""End to end on an emulator against a real server running on the CI host.
+
+Signs in as administrator, activates a subscriber, signs in as that subscriber, turns the
+VPN on, and checks on the server that traffic really crossed the tunnel.
+"""
+import json, re, ssl, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 
-def adb(*args):
-    return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=120).stdout
+APK, CODE, PASSWORD = sys.argv[1], sys.argv[2], sys.argv[3]
+PKG = "com.netfusion.app"
+TLS = ssl._create_unverified_context()  # test runner talking to its own throwaway server
 
-def dump():
-    for _ in range(6):
-        adb("shell", "rm", "-f", "/sdcard/ui.xml")
-        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-        xml = adb("shell", "cat", "/sdcard/ui.xml")
-        if "com.netfusion.app" in xml:
-            return list(ET.fromstring(xml).iter("node"))
-        time.sleep(3)
-    fail("app is not on screen")
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=180).stdout
 
 def fail(message):
     print("FAIL:", message)
     print(adb("logcat", "-d", "-b", "crash"))
+    print("\n".join(l for l in adb("logcat", "-d").splitlines() if "netfusion" in l.lower())[-6000:])
+    print(" / ".join(n.get("text") for n in dump(False) if n.get("text")))
     sys.exit(1)
 
-def check(label):
-    if not adb("shell", "pidof", "com.netfusion.app").strip():
-        fail("process died at " + label)
-    texts = [n.get("text") for n in dump() if n.get("text")]
-    print(label, "|", " / ".join(texts))
-    return texts
+def dump(strict=True):
+    for _ in range(6):
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        xml = adb("shell", "cat", "/sdcard/ui.xml")
+        if "<hierarchy" in xml:
+            return list(ET.fromstring(xml[xml.index("<?xml"):]).iter("node"))
+        time.sleep(3)
+    if strict:
+        fail("cannot read the screen")
+    return []
 
-def tap(label):
-    for n in dump():
-        if label in (n.get("text"), n.get("content-desc")):
-            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-            adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-            time.sleep(3)
-            return
-    fail("cannot find " + label)
+def find(label, scroll=True):
+    for direction in ([None] + ["down"] * 6 + ["up"] * 8 if scroll else [None]):
+        if direction:
+            a, b = ("1100", "600") if direction == "down" else ("600", "1100")
+            adb("shell", "input", "swipe", "500", a, "500", b, "300")
+            time.sleep(1.5)
+        for n in dump():
+            if label in (n.get("text"), n.get("content-desc")):
+                return n
+    return None
 
-print(adb("install", "-r", sys.argv[1]))
+def center(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+    return str((x1 + x2) // 2), str((y1 + y2) // 2)
+
+def tap(label, wait=3):
+    n = find(label)
+    if n is None:
+        fail("cannot find " + label)
+    adb("shell", "input", "tap", *center(n))
+    time.sleep(wait)
+
+def fill(label, value):
+    tap(label, 1)
+    adb("shell", "input", "text", "'" + value + "'")
+    time.sleep(1)
+    adb("shell", "input", "keyevent", "111")  # hide keyboard
+    time.sleep(1)
+
+def show(step):
+    if not adb("shell", "pidof", PKG).strip():
+        fail("process died at " + step)
+    print(step, "|", " / ".join(n.get("text") for n in dump() if n.get("text")))
+
+def server(path, token="", body=None):
+    req = urllib.request.Request("https://127.0.0.1:8443" + path, data=json.dumps(body).encode() if body else None,
+                                 headers={"Authorization": "Bearer " + token})
+    return json.load(urllib.request.urlopen(req, context=TLS, timeout=10))
+
+adb("shell", "wm", "size", "720x1600")
+adb("shell", "wm", "density", "260")
+print(adb("install", "-r", "-g", APK))
 adb("logcat", "-c")
-adb("shell", "am", "start", "-W", "-n", "com.netfusion.app/.MainActivity")
+adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
 time.sleep(12)
-check("launch")
-for tab in ["Connections", "Modes", "Statistics", "Settings"]:
+show("launch")
+
+# Administrator: sign in and activate a subscriber.
+tap("Account and subscription")
+fill("Server code", CODE)
+fill("Username", "boss")
+fill("Password", PASSWORD)
+tap("Sign in", 8)
+if not find("Admin panel"):
+    fail("admin panel did not open")
+show("admin")
+fill("Username", "buyer1")
+fill("Password (new user or reset)", PASSWORD)
+tap("Activate / renew", 8)
+boss = server("/api/login", body={"username": "boss", "password": PASSWORD})["token"]
+users = {u["username"]: u for u in server("/api/admin/overview", boss)["users"]}
+if not users.get("buyer1", {}).get("active"):
+    fail("subscription was not activated: %s" % users)
+print("subscriber activated on server")
+
+# Subscriber: sign in and connect.
+tap("Sign out", 3)
+fill("Username", "buyer1")
+fill("Password", PASSWORD)
+tap("Sign in", 8)
+show("subscriber")
+tap("Back")
+tap("power", 3)
+for label in ("OK", "Allow", "ALLOW"):
+    n = next((x for x in dump() if x.get("text") == label), None)
+    if n is not None:
+        adb("shell", "input", "tap", *center(n))
+        break
+time.sleep(20)
+if not find("NetFusion is ON"):
+    fail("tunnel did not connect")
+show("connected")
+
+sessions = server("/api/admin/overview", boss)["sessions"]
+print("server sees", sessions)
+if not sessions:
+    fail("no session on the server")
+print(adb("shell", "ping", "-c", "3", "8.8.8.8"))
+
+# Real traffic through the tunnel.
+tap("Connections")
+tap("Test through NetFusion", 30)
+show("tunnel speed test")
+paths = server("/api/admin/overview", boss)["sessions"][0]["paths"]
+up, down = sum(p["up"] for p in paths), sum(p["down"] for p in paths)
+print("paths", paths)
+if down < 2_000_000 or up < 500_000:
+    fail("traffic did not cross the tunnel: up=%d down=%d" % (up, down))
+print("TUNNEL CARRIED up=%d down=%d over %d path(s)" % (up, down, sum(1 for p in paths if p["down"] > 100_000)))
+
+tap("Dashboard")
+tap("power", 5)
+if not find("Tap to connect"):
+    fail("did not disconnect")
+for tab in ["Modes", "Statistics", "Settings"]:
     tap(tab)
-    check(tab)
+    show(tab)
 tap("فارسی")
-check("persian settings")
-for tab in ["داشبورد", "اتصال‌ها", "حالت‌ها", "آمار"]:
-    tap(tab)
-    check(tab)
-if "com.netfusion.app" in adb("logcat", "-d", "-b", "crash"):
+tap("داشبورد")
+show("persian dashboard")
+if PKG in adb("logcat", "-d", "-b", "crash"):
     fail("crash in log")
-print("SMOKE TEST PASSED")
+print("END TO END TEST PASSED")

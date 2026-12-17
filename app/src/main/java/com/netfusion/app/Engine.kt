@@ -127,12 +127,17 @@ class Engine private constructor(context: Context) {
     }
 
     /** Tests each target alone (one path) or all paths at the same moment (combined). */
-    fun runTest(targets: List<PathInfo>, combined: Boolean) {
+    fun runTest(targets: List<PathInfo>, combined: Boolean) =
+        test(targets.map { it.network }, targets.joinToString(" + ") { it.type } + if (combined) " (combined)" else "")
+
+    /** A null network means "the default route", which is the tunnel while it is on. */
+    fun runTunnelTest() = test(listOf(null), "NetFusion tunnel")
+
+    private fun test(targets: List<android.net.Network?>, label: String) {
         if (test.running || targets.isEmpty()) return
-        val label = targets.joinToString(" + ") { it.type } + if (combined) " (combined)" else ""
         testJob = scope.launch {
             test = TestState(true, "latency")
-            val first = targets.first().network
+            val first = targets.first()
             val idle = Metrics.stats(List(8) { Measure.tcpPing(first, host).also { delay(150) } })
             var loaded: Double? = null
             val down = transfer("download", targets, 25_000_000L) { n, end, limit, c ->
@@ -153,14 +158,14 @@ class Engine private constructor(context: Context) {
 
     /** Returns measured Mbps over one shared time window, plus latency under load. */
     private suspend fun transfer(
-        phase: String, targets: List<PathInfo>, limitPerPath: Long,
-        work: suspend (android.net.Network, Long, Long, AtomicLong) -> Unit
+        phase: String, targets: List<android.net.Network?>, limitPerPath: Long,
+        work: suspend (android.net.Network?, Long, Long, AtomicLong) -> Unit
     ): Pair<Double?, Double?> = coroutineScope {
         val counters = targets.map { AtomicLong() }
         val start = System.currentTimeMillis()
         val end = start + 8000
         val jobs = targets.flatMapIndexed { i, p ->
-            List(3) { launch { work(p.network, end, limitPerPath, counters[i]) } }
+            List(3) { launch { work(p, end, limitPerPath, counters[i]) } }
         }
         // Time the last stream to finish, independently of how long a ping takes.
         val finishedAt = AtomicLong(start)
@@ -169,7 +174,7 @@ class Engine private constructor(context: Context) {
         val pinger = launch {
             while (isActive) {
                 delay(500)
-                pings += Measure.tcpPing(targets.first().network, host)
+                pings += Measure.tcpPing(targets.first(), host)
             }
         }
         var lastTotal = 0L

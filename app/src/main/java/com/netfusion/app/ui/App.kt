@@ -15,6 +15,7 @@ import com.netfusion.app.Engine
 @Composable
 fun NetFusionApp(engine: Engine) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var account by rememberSaveable { mutableStateOf(false) }
     val direction = if (engine.persian) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalPersian provides engine.persian, LocalLayoutDirection provides direction) {
         MaterialTheme(
@@ -36,7 +37,7 @@ fun NetFusionApp(engine: Engine) {
                     NavigationBar(containerColor = Panel) {
                         items.forEach { (label, icon, index) ->
                             NavigationBarItem(
-                                selected = tab == index, onClick = { tab = index },
+                                selected = tab == index, onClick = { tab = index; account = false },
                                 icon = { Icon(icon, contentDescription = label) },
                                 label = { Text(label, fontSize = 9.sp, maxLines = 1) }
                             )
@@ -45,8 +46,8 @@ fun NetFusionApp(engine: Engine) {
                 }
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
-                    when (tab) {
-                        0 -> DashboardScreen(engine)
+                    if (account) AccountScreen { account = false } else when (tab) {
+                        0 -> DashboardScreen(engine) { account = true }
                         1 -> ConnectionsScreen(engine)
                         2 -> ModesScreen(engine)
                         3 -> StatisticsScreen(engine)

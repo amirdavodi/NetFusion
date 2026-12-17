@@ -56,8 +56,8 @@ fun ModesScreen(engine: Engine) {
         }
         item {
             Note(tr(
-                "In this beta a mode only changes the recommendation. It does not reroute your traffic yet.",
-                "در این نسخه‌ی بتا، حالت فقط پیشنهاد را تغییر می‌دهد و هنوز مسیر اینترنت را عوض نمی‌کند."
+                "While NetFusion is on: Gaming uses the lowest-ping path, Download Boost splits packets across paths, Stability sends every packet on all paths (double data), Smart duplicates small packets and splits large ones.",
+                "وقتی NetFusion روشن است: Gaming از مسیر کم‌پینگ می‌رود، Download Boost بسته‌ها را بین مسیرها تقسیم می‌کند، Stability هر بسته را از همه‌ی مسیرها می‌فرستد (مصرف دو برابر)، Smart بسته‌های کوچک را تکرار و بزرگ‌ها را تقسیم می‌کند."
             ))
         }
     }

@@ -29,6 +29,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Test and build the server
+        working-directory: server
+        run: |
+          go vet ./...
+          go test ./...
+          CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -ldflags=-s -o ../netfusion-server-linux-amd64 .
+          CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -ldflags=-s -o ../netfusion-server-linux-arm64 .
+      - name: Upload server
+        uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: netfusion-server-linux-*
+          if-no-files-found: error
       - name: Build debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Upload APK
@@ -51,6 +69,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: NetFusion-debug-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+      - name: Prepare server
+        run: cp netfusion-server-linux-amd64 netfusion-server && chmod +x netfusion-server
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -63,7 +86,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 -I ci/smoke.py app-debug.apk
+          script: sh ci/e2e.sh
 
   release:
     needs: smoke
@@ -75,13 +98,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: NetFusion-debug-apk
-      - name: Publish APK to Releases
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+      - name: Publish APK and server to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app-debug.apk NetFusion.apk
-          gh release create "v0.2.1-build${{ github.run_number }}" NetFusion.apk \
+          gh release create "v0.3.0-build${{ github.run_number }}" NetFusion.apk netfusion-server-linux-* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "NetFusion 0.2.1 (build ${{ github.run_number }})" \
-            --notes "Beta: real network monitoring and speed tests. No VPN or bonding yet." \
+            --title "NetFusion 0.3.0 (build ${{ github.run_number }})" \
+            --notes "Beta: VPN with multi-path bonding (needs your own server), accounts and subscriptions." \
             --target "$GITHUB_SHA" --latest

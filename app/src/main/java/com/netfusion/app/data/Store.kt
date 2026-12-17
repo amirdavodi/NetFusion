@@ -34,6 +34,10 @@ class Store(context: Context) {
         get() = p.getBoolean("cellular", false)
         set(v) = p.edit().putBoolean("cellular", v).apply()
 
+    var bondCellular: Boolean
+        get() = p.getBoolean("bondCellular", true)
+        set(v) = p.edit().putBoolean("bondCellular", v).apply()
+
     fun results(): List<SpeedResult> = runCatching {
         val a = JSONArray(p.getString("results", "[]"))
         (0 until a.length()).map { i ->

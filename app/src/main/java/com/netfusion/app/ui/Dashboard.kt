@@ -13,7 +13,7 @@ import com.netfusion.app.Engine
 import com.netfusion.app.core.Metrics
 
 @Composable
-fun DashboardScreen(engine: Engine) {
+fun DashboardScreen(engine: Engine, openAccount: () -> Unit) {
     var range by remember { mutableIntStateOf(0) }
     val windows = listOf(30_000L, 60_000L, 300_000L, 900_000L, 3_600_000L)
     val windowMs = windows[range]
@@ -37,6 +37,7 @@ fun DashboardScreen(engine: Engine) {
             Text("NETFUSION", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             Note("One Connection. Multiple Paths. Better Internet.")
         }
+        item { PowerCard(engine, openAccount) }
         item {
             Card(highlight = online) {
                 Text(status, color = if (status == tr("Connected", "متصل")) Green else Amber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -46,8 +47,7 @@ fun DashboardScreen(engine: Engine) {
                     val s = ((if (end > 0) end else SystemClock.elapsedRealtime()) - engine.startedAt).coerceAtLeast(0) / 1000
                     "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
                 } else "N/A")
-                Info(tr("Another VPN active", "VPN دیگر فعال"), if (engine.vpn) tr("Yes", "بله") else tr("No", "خیر"))
-                Info(tr("NetFusion tunnel / bonding", "تونل و ترکیب NetFusion"), tr("Not built yet", "هنوز ساخته نشده"))
+                Info(tr("VPN", "VPN"), if (engine.vpn) tr("Active", "فعال") else tr("Off", "خاموش"))
                 Button(onClick = engine::toggleMonitoring, modifier = Modifier.fillMaxWidth()) {
                     Text(if (engine.monitoring) tr("Stop monitoring", "توقف پایش") else tr("Start monitoring", "شروع پایش"))
                 }

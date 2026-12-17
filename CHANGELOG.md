@@ -1,4 +1,6 @@
 # Changelog
+## 0.3.0
+- VPN with multi-path bonding and failover, bonding server, accounts, subscriptions, admin panel
 ## 0.2.1
 - Acceptance fixes: N/A labels, download/upload totals, diagnostics, battery, terms, coming-soon settings
 - CI launch test on Android 8 and 14

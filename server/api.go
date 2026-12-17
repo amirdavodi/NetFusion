@@ -1,0 +1,301 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type login struct {
+	user    string
+	expires time.Time
+}
+
+type API struct {
+	store  *Store
+	tunnel *Tunnel
+
+	mu     sync.Mutex
+	tokens map[string]login
+	hits   map[string][]time.Time
+}
+
+func newAPI(s *Store, t *Tunnel) *API {
+	return &API{store: s, tunnel: t, tokens: map[string]login{}, hits: map[string][]time.Time{}}
+}
+
+func (a *API) limited(key string, max int, per time.Duration) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	var keep []time.Time
+	for _, t := range a.hits[key] {
+		if now.Sub(t) < per {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) >= max {
+		a.hits[key] = keep
+		return true
+	}
+	a.hits[key] = append(keep, now)
+	return false
+}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	reply(w, code, map[string]string{"error": msg})
+}
+
+func view(u User) map[string]any {
+	return map[string]any{
+		"username": u.Username, "role": u.Role, "plan": u.Plan, "expires": u.Expires,
+		"quota": u.Quota, "used": u.Used, "disabled": u.Disabled, "active": u.active(time.Now()),
+	}
+}
+
+type request struct {
+	Username string  `json:"username"`
+	Password string  `json:"password"`
+	Plan     string  `json:"plan"`
+	Days     int     `json:"days"`
+	QuotaGB  *int    `json:"quotaGB"`
+	Disabled *bool   `json:"disabled"`
+	Delete   bool    `json:"delete"`
+	Name     string  `json:"name"`
+	Price    string  `json:"price"`
+	Payment  *string `json:"payment"`
+}
+
+func (a *API) user(r *http.Request) (User, bool) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	a.mu.Lock()
+	l, ok := a.tokens[token]
+	a.mu.Unlock()
+	if !ok || time.Now().After(l.expires) {
+		return User{}, false
+	}
+	u, ok := a.store.get(l.user)
+	return u, ok && !u.Disabled
+}
+
+func (a *API) revoke(name string) {
+	a.mu.Lock()
+	for t, l := range a.tokens {
+		if l.user == name {
+			delete(a.tokens, t)
+		}
+	}
+	a.mu.Unlock()
+}
+
+func (a *API) issue(w http.ResponseWriter, name string) {
+	token := randomToken()
+	a.mu.Lock()
+	a.tokens[token] = login{name, time.Now().Add(30 * 24 * time.Hour)}
+	a.mu.Unlock()
+	u, _ := a.store.get(name)
+	reply(w, 200, map[string]any{"token": token, "user": view(u)})
+}
+
+func (a *API) handler() http.Handler {
+	mux := http.NewServeMux()
+	post := func(path string, f func(http.ResponseWriter, *http.Request, request)) {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			var body request
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+				fail(w, 400, "bad request")
+				return
+			}
+			f(w, r, body)
+		})
+	}
+	ip := func(r *http.Request) string {
+		h, _, _ := net.SplitHostPort(r.RemoteAddr)
+		return h
+	}
+
+	post("/api/register", func(w http.ResponseWriter, r *http.Request, b request) {
+		if a.limited("reg "+ip(r), 5, time.Hour) {
+			fail(w, 429, "too many attempts, try later")
+			return
+		}
+		name := strings.ToLower(strings.TrimSpace(b.Username))
+		if _, err := a.store.create(name, b.Password, "user"); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		a.issue(w, name)
+	})
+
+	post("/api/login", func(w http.ResponseWriter, r *http.Request, b request) {
+		name := strings.ToLower(strings.TrimSpace(b.Username))
+		if a.limited("ip "+ip(r), 20, time.Minute) || a.limited("user "+name, 10, time.Minute) {
+			fail(w, 429, "too many attempts, try later")
+			return
+		}
+		if !a.store.authenticate(name, b.Password) {
+			fail(w, 401, "wrong username or password")
+			return
+		}
+		if u, _ := a.store.get(name); u.Disabled {
+			fail(w, 403, "account is disabled")
+			return
+		}
+		a.issue(w, name)
+	})
+
+	mux.HandleFunc("GET /api/plans", func(w http.ResponseWriter, r *http.Request) {
+		a.store.mu.Lock()
+		defer a.store.mu.Unlock()
+		reply(w, 200, map[string]any{"plans": a.store.db.Plans, "payment": a.store.db.Payment})
+	})
+
+	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := a.user(r)
+		if !ok {
+			fail(w, 401, "please sign in")
+			return
+		}
+		reply(w, 200, view(u))
+	})
+
+	post("/api/session", func(w http.ResponseWriter, r *http.Request, _ request) {
+		u, ok := a.user(r)
+		if !ok {
+			fail(w, 401, "please sign in")
+			return
+		}
+		if !u.active(time.Now()) {
+			fail(w, 402, "no active subscription")
+			return
+		}
+		s, err := a.tunnel.newSession(u.Username)
+		if err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
+		reply(w, 200, map[string]any{
+			"session": strconv.FormatUint(s.id, 16), "key": base64.StdEncoding.EncodeToString(s.key),
+			"ip": s.ip.String(), "port": a.tunnel.port, "dns": "1.1.1.1", "mtu": 1300,
+		})
+	})
+
+	admin := func(w http.ResponseWriter, r *http.Request) bool {
+		u, ok := a.user(r)
+		if !ok || u.Role != "admin" {
+			fail(w, 403, "administrator only")
+			return false
+		}
+		return true
+	}
+
+	mux.HandleFunc("GET /api/admin/overview", func(w http.ResponseWriter, r *http.Request) {
+		if !admin(w, r) {
+			return
+		}
+		a.store.mu.Lock()
+		users := []map[string]any{}
+		for _, u := range a.store.db.Users {
+			users = append(users, view(*u))
+		}
+		a.store.mu.Unlock()
+		sort.Slice(users, func(i, j int) bool { return users[i]["username"].(string) < users[j]["username"].(string) })
+		reply(w, 200, map[string]any{"users": users, "sessions": a.tunnel.stats()})
+	})
+
+	// Creates a user, or changes an existing one. Days are added to the remaining time.
+	post("/api/admin/user", func(w http.ResponseWriter, r *http.Request, b request) {
+		if !admin(w, r) {
+			return
+		}
+		name := strings.ToLower(strings.TrimSpace(b.Username))
+		if _, ok := a.store.get(name); !ok {
+			if _, err := a.store.create(name, b.Password, "user"); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			b.Password = ""
+		}
+		kick := false
+		defer func() { // runs after the store lock is released
+			if kick {
+				a.tunnel.drop(name)
+			}
+		}()
+		a.store.mu.Lock()
+		defer a.store.mu.Unlock()
+		u := a.store.db.Users[name]
+		if u == nil || u.Role == "admin" {
+			fail(w, 400, "administrator accounts are changed on the server")
+			return
+		}
+		if b.Delete {
+			delete(a.store.db.Users, name)
+			a.revoke(name)
+			kick = true
+		} else {
+			if b.Password != "" {
+				if err := u.setPassword(b.Password); err != nil {
+					fail(w, 400, err.Error())
+					return
+				}
+				a.revoke(name)
+			}
+			for _, p := range a.store.db.Plans {
+				if p.ID == b.Plan {
+					u.Plan, u.Quota, u.Used = p.ID, int64(p.QuotaGB)<<30, 0
+				}
+			}
+			if b.Days > 0 && b.Days <= 3650 {
+				u.Expires = max(u.Expires, time.Now().Unix()) + int64(b.Days)*86400
+			}
+			if b.QuotaGB != nil && *b.QuotaGB >= 0 {
+				u.Quota = int64(*b.QuotaGB) << 30
+			}
+			if b.Disabled != nil {
+				u.Disabled = *b.Disabled
+				kick = u.Disabled
+			}
+		}
+		if err := a.store.save(); err != nil {
+			fail(w, 500, "could not save")
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	})
+
+	// Sets the price of a plan and the payment instructions.
+	post("/api/admin/shop", func(w http.ResponseWriter, r *http.Request, b request) {
+		if !admin(w, r) {
+			return
+		}
+		a.store.mu.Lock()
+		defer a.store.mu.Unlock()
+		for i := range a.store.db.Plans {
+			if a.store.db.Plans[i].ID == b.Plan {
+				a.store.db.Plans[i].Price = b.Price
+			}
+		}
+		if b.Payment != nil {
+			a.store.db.Payment = *b.Payment
+		}
+		if err := a.store.save(); err != nil {
+			fail(w, 500, "could not save")
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	})
+	return mux
+}

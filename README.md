@@ -1,23 +1,25 @@
 # NetFusion
 
-Android network monitoring app, built toward multi-path bonding.
+One Connection. Multiple Paths. Better Internet.
 
-## 0.2.1 Beta (Milestone 1)
-- Real ping, jitter, probe failure rate and device throughput with live charts
-- All networks Android exposes, measured per path; optional mobile data alongside Wi-Fi
-- Speed test per path, or on all paths at the same time
-- Mode-aware path recommendation, usage statistics, CSV export
-- Persian (RTL) and English
+Android app plus a self-hosted server that uses Wi-Fi and mobile data at the same time.
 
-## Not implemented yet
-VPNService tunnel, failover, bonding server, accounts, subscriptions, admin panel,
-background monitoring. Modes do not reroute traffic.
+## 0.3.0 Beta
+- Phone-wide VPN (IPv4) over every available network, AES-256-GCM
+- Packet-level bonding with reordering; modes: Smart, Gaming, Download Boost, Stability
+- Accounts, subscriptions with expiry and data quota, in-app admin panel
+- Network monitoring, speed test, statistics, Persian and English
+
+## Server setup (Ubuntu/Debian VPS with a public IP)
+    curl -fLO https://raw.githubusercontent.com/amirdavodi/NetFusion/main/deploy/install.sh
+    sudo sh install.sh
+It asks for the administrator's username and password and prints a **server code**.
+Open TCP and UDP port 8443 in your provider's firewall. Paste the code into the app under
+Account. Administrators get the admin panel; customers create an account and you activate it.
 
 ## Limits
+- Bonding helps most when both links are of similar quality; measure it, do not assume it.
+- IPv6 is blocked while connected (not tunnelled).
+- Payment is manual: the customer pays you, you activate the account.
 - One app cannot normally use two Wi-Fi networks at once.
-- Ping is TCP connect time, not ICMP or game-server latency.
-
-## Build
-GitHub Actions runs unit tests, builds a debug APK and publishes it under Releases.
-
-See CHANGELOG.md and ROADMAP.md.
+- Not yet security audited. Debug-signed test builds.
