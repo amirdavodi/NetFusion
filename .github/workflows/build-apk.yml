@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk NetFusion.apk
-          gh release create "v0.1.0-build${{ github.run_number }}" NetFusion.apk \
-            --title "NetFusion 0.1.0 (build ${{ github.run_number }})" \
-            --notes "Debug test build. UI preview only: no VPN or bonding engine yet." \
+          gh release create "v0.2.0-build${{ github.run_number }}" NetFusion.apk \
+            --title "NetFusion 0.2.0 (build ${{ github.run_number }})" \
+            --notes "Beta: real network monitoring and speed tests. No VPN or bonding yet." \
             --target "$GITHUB_SHA" --latest

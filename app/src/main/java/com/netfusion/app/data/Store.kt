@@ -1,0 +1,76 @@
+package com.netfusion.app.data
+
+import android.content.Context
+import com.netfusion.app.core.Mode
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.*
+
+data class SpeedResult(
+    val time: Long, val path: String, val downMbps: Double?, val upMbps: Double?,
+    val idleMs: Double?, val loadedMs: Double?, val jitterMs: Double?
+)
+
+data class DayUsage(val day: String, val mobile: Long, val other: Long)
+
+/** Local persistence. Nothing here ever leaves the device. */
+class Store(context: Context) {
+    private val p = context.getSharedPreferences("netfusion", Context.MODE_PRIVATE)
+
+    var persian: Boolean
+        get() = p.getBoolean("fa", Locale.getDefault().language == "fa")
+        set(v) = p.edit().putBoolean("fa", v).apply()
+    var mode: Mode
+        get() = runCatching { Mode.valueOf(p.getString("mode", "SMART")!!) }.getOrDefault(Mode.SMART)
+        set(v) = p.edit().putString("mode", v.name).apply()
+    var host: String
+        get() = p.getString("host", "1.1.1.1")!!
+        set(v) = p.edit().putString("host", v).apply()
+    var intervalSec: Int
+        get() = p.getInt("interval", 2)
+        set(v) = p.edit().putInt("interval", v).apply()
+    var cellular: Boolean
+        get() = p.getBoolean("cellular", false)
+        set(v) = p.edit().putBoolean("cellular", v).apply()
+
+    fun results(): List<SpeedResult> = runCatching {
+        val a = JSONArray(p.getString("results", "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            fun d(k: String) = if (o.has(k)) o.getDouble(k) else null
+            SpeedResult(o.getLong("t"), o.getString("p"), d("d"), d("u"), d("i"), d("l"), d("j"))
+        }
+    }.getOrDefault(emptyList())
+
+    fun addResult(r: SpeedResult) {
+        val a = JSONArray()
+        (listOf(r) + results()).take(50).forEach {
+            a.put(JSONObject().put("t", it.time).put("p", it.path).putOpt("d", it.downMbps)
+                .putOpt("u", it.upMbps).putOpt("i", it.idleMs).putOpt("l", it.loadedMs).putOpt("j", it.jitterMs))
+        }
+        p.edit().putString("results", a.toString()).apply()
+    }
+
+    fun usage(): List<DayUsage> = runCatching {
+        val o = JSONObject(p.getString("usage", "{}")!!)
+        o.keys().asSequence().map {
+            val v = o.getJSONArray(it)
+            DayUsage(it, v.getLong(0), v.getLong(1))
+        }.sortedByDescending { it.day }.toList()
+    }.getOrDefault(emptyList())
+
+    fun addUsage(mobile: Long, other: Long) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val all = (usage().associateBy { it.day }).toMutableMap()
+        val old = all[today] ?: DayUsage(today, 0, 0)
+        all[today] = DayUsage(today, old.mobile + mobile, old.other + other)
+        val o = JSONObject()
+        all.values.sortedByDescending { it.day }.take(31).forEach {
+            o.put(it.day, JSONArray().put(it.mobile).put(it.other))
+        }
+        p.edit().putString("usage", o.toString()).apply()
+    }
+
+    fun reset() = p.edit().remove("results").remove("usage").apply()
+}

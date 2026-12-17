@@ -1,24 +1,23 @@
-# NetFusion Android Starter
+# NetFusion
 
-This is the first Android Studio project scaffold for NetFusion.
+Android network monitoring app, built toward multi-path bonding.
 
-## What is included
-- Kotlin + Jetpack Compose
-- Dark premium dashboard UI
-- Mode selection: Smart Auto, Gaming, Download Boost, Stability
-- Navigation placeholders for Connections, Modes, Statistics and Settings
-- Basic Android network permissions
+## 0.2.0 Beta (Milestone 1)
+- Real ping, jitter, probe failure rate and device throughput with live charts
+- All networks Android exposes, measured per path; optional mobile data alongside Wi-Fi
+- Speed test per path, or on all paths at the same time
+- Mode-aware path recommendation, usage statistics, CSV export
+- Persian (RTL) and English
 
-## Important current limitation
-This is a UI starter, not a working bonding VPN. The displayed throughput, ping, jitter and packet-loss values are intentionally placeholders. No traffic is being combined yet.
+## Not implemented yet
+VPNService tunnel, failover, bonding server, accounts, subscriptions, admin panel,
+background monitoring. Modes do not reroute traffic.
 
-Android generally does not let a normal app independently bind traffic to multiple Wi-Fi networks at once. A real product needs a tested multi-path design, likely involving a relay server and supported secondary interfaces (for example cellular + Wi-Fi, USB Ethernet, or a dedicated multi-WAN router). A VPNService implementation and server-side packet scheduler are later milestones.
+## Limits
+- One app cannot normally use two Wi-Fi networks at once.
+- Ping is TCP connect time, not ICMP or game-server latency.
 
-## Open
-1. Install Android Studio.
-2. Open this folder as a project.
-3. Let Gradle sync.
-4. Run on an Android 8.0+ device or emulator.
+## Build
+GitHub Actions runs unit tests, builds a debug APK and publishes it under Releases.
 
-Package: `com.netfusion.app`
-Version: `0.1.0`
+See CHANGELOG.md and ROADMAP.md.
