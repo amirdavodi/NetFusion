@@ -43,6 +43,15 @@ def find(label, scroll=True):
             return hits[-1]  # lowest on screen: the button, not a heading with the same words
     return None
 
+def wait_for(label, seconds):
+    """Polls the current screen without scrolling."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if any(label in (n.get("text"), n.get("content-desc")) for n in dump(False)):
+            return True
+        time.sleep(2)
+    return False
+
 def center(n):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
     return str((x1 + x2) // 2), str((y1 + y2) // 2)
@@ -85,7 +94,7 @@ fill("Server code", CODE)
 fill("Username", "boss")
 fill("Password", PASSWORD)
 tap("Sign in", 8)
-if not find("Admin panel"):
+if not wait_for("Admin panel", 40):
     fail("admin panel did not open")
 show("admin")
 fill("Username", "buyer1")
@@ -111,7 +120,7 @@ for label in ("OK", "Allow", "ALLOW"):
         adb("shell", "input", "tap", *center(n))
         break
 time.sleep(20)
-if not find("NetFusion is ON"):
+if not wait_for("NetFusion is ON", 40):
     fail("tunnel did not connect")
 show("connected")
 
@@ -134,7 +143,7 @@ print("TUNNEL CARRIED up=%d down=%d over %d path(s)" % (up, down, sum(1 for p in
 
 tap("Dashboard")
 tap("power", 5)
-if not find("Tap to connect"):
+if not wait_for("Tap to connect", 20):
     fail("did not disconnect")
 for tab in ["Modes", "Statistics", "Settings"]:
     tap(tab)
