@@ -82,7 +82,7 @@ class BondService : VpnService() {
             runCatching { link.socket.send(DatagramPacket(packet, packet.size)) }
         }
 
-        fun sync(current: List<PathInfo>) {
+        @Synchronized fun sync(current: List<PathInfo>) {
             val ids = current.map { it.id }.toSet()
             links.keys.filter { it !in ids }.forEach { links.remove(it)?.socket?.close() }
             current.filter { !links.containsKey(it.id) }.forEach { info ->
@@ -195,7 +195,7 @@ class BondService : VpnService() {
         val server = account.server ?: return shutdown("No server code")
         monitor = PathMonitor(this) { list, _ ->
             networks = list
-            scope.launch { session?.sync(list) }
+            scope.launch(Dispatchers.IO) { session?.sync(list) }
         }.also {
             it.start()
             if (Store(this).bondCellular) it.setCellular(true)
@@ -252,7 +252,7 @@ class BondService : VpnService() {
         session?.close()
         val s = Session(Box(key, id), tun, address)
         session = s
-        s.sync(networks)
+        withContext(Dispatchers.IO) { s.sync(networks) }
         Log.i("NetFusion", "session up, ${s.links.size} link(s), server $address")
         s.start()
         val deadline = SystemClock.elapsedRealtime() + 8000
