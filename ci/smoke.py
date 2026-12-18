@@ -38,9 +38,9 @@ def find(label, scroll=True):
             a, b = ("1100", "600") if direction == "down" else ("600", "1100")
             adb("shell", "input", "swipe", "500", a, "500", b, "300")
             time.sleep(1.5)
-        for n in dump():
-            if label in (n.get("text"), n.get("content-desc")):
-                return n
+        hits = [n for n in dump() if label in (n.get("text"), n.get("content-desc"))]
+        if hits:
+            return hits[-1]  # lowest on screen: the button, not a heading with the same words
     return None
 
 def center(n):
