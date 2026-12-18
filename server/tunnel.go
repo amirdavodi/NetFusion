@@ -32,13 +32,14 @@ type session struct {
 }
 
 type Tunnel struct {
-	mu    sync.Mutex
-	conn  *net.UDPConn
-	tun   io.ReadWriter
-	port  int
-	store *Store
-	byID  map[uint64]*session
-	byIP  map[netip.Addr]*session
+	rx, unknown, badAuth, pings uint64
+	mu                          sync.Mutex
+	conn                        *net.UDPConn
+	tun                         io.ReadWriter
+	port                        int
+	store                       *Store
+	byID                        map[uint64]*session
+	byIP                        map[netip.Addr]*session
 }
 
 func newTunnel(conn *net.UDPConn, tun io.ReadWriter, store *Store) *Tunnel {
@@ -122,12 +123,15 @@ func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.rx++
 	s := t.byID[binary.BigEndian.Uint64(pkt[1:])]
 	if s == nil {
+		t.unknown++
 		return
 	}
 	typ, counter, plain, err := open(s.aead, dirClient, pkt)
 	if err != nil || !s.in.accept(counter) || len(plain) < 1 {
+		t.badAuth++
 		return
 	}
 	now := time.Now()
@@ -147,6 +151,7 @@ func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
 
 	switch typ {
 	case typePing:
+		t.pings++
 		if len(plain) < 21 {
 			return
 		}
@@ -227,6 +232,9 @@ func (t *Tunnel) sweep() {
 		t.mu.Lock()
 		for _, s := range t.byID {
 			s.order.drain(now)
+		}
+		if i%250 == 0 && t.rx > 0 {
+			log.Printf("udp: received=%d unknown-session=%d bad-auth=%d pings=%d", t.rx, t.unknown, t.badAuth, t.pings)
 		}
 		if i%250 == 0 { // every 5 seconds: quota, expiry, idle sessions
 			for _, s := range t.byID {

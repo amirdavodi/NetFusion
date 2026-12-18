@@ -8,6 +8,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,9 +93,11 @@ class BondService : VpnService() {
                     socket.connect(server)
                     socket.receiveBufferSize = 4 shl 20
                 } catch (e: Exception) {
+                    Log.w("NetFusion", "cannot use ${info.type} for the tunnel: $e")
                     socket.close()
                     return@forEach
                 }
+                Log.i("NetFusion", "path ${info.type} bound, server $server")
                 val used = links.values.map { it.id }.toSet()
                 val id = (1..250).first { it !in used }
                 val link = Link(id, info, socket)
@@ -121,6 +124,7 @@ class BondService : VpnService() {
                         val stamp = b.long
                         link.adapt((now - stamp).toDouble().coerceAtLeast(1.0), b.long)
                         lastPong = now
+                        if (link.received < 500) Log.i("NetFusion", "pong on ${link.info.type}")
                     } else if (type == TYPE_DATA && plain.size > 5) {
                         val seq = ByteBuffer.wrap(plain, 1, 4).int.toLong() and 0xffffffffL
                         if (synchronized(dataSeen) { dataSeen.accept(seq) }) reorder.push(seq, plain.copyOfRange(5, plain.size), now)
@@ -249,6 +253,7 @@ class BondService : VpnService() {
         val s = Session(Box(key, id), tun, address)
         session = s
         s.sync(networks)
+        Log.i("NetFusion", "session up, ${s.links.size} link(s), server $address")
         s.start()
         val deadline = SystemClock.elapsedRealtime() + 8000
         while (s.lastPong == 0L && SystemClock.elapsedRealtime() < deadline) delay(100)
