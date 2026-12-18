@@ -63,12 +63,18 @@ def tap(label, wait=3):
     adb("shell", "input", "tap", *center(n))
     time.sleep(wait)
 
+def keyboard_shown():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method")
+
 def fill(label, value):
     tap(label, 1)
+    adb("shell", "input", "keyevent", "123")                    # cursor to the end
+    adb("shell", "input", "keyevent", *(["67"] * 90))           # clear whatever was there
     adb("shell", "input", "text", "'" + value + "'")
     time.sleep(1)
-    adb("shell", "input", "keyevent", "111")  # hide keyboard
-    time.sleep(1)
+    if keyboard_shown():
+        adb("shell", "input", "keyevent", "4")                  # BACK closes only the keyboard
+        time.sleep(1)
 
 def show(step):
     if not adb("shell", "pidof", PKG).strip():
