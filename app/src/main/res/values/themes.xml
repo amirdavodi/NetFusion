@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nf_bg">#FF080D12</color>
+    <style name="Theme.NetFusion" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nf_bg</item>
+        <item name="android:statusBarColor">@color/nf_bg</item>
+        <item name="android:navigationBarColor">@color/nf_bg</item>
+    </style>
+</resources>
