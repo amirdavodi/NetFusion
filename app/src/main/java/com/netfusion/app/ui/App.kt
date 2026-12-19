@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netfusion.app.Engine
 
@@ -21,7 +22,9 @@ fun NetFusionApp(engine: Engine) {
         MaterialTheme(
             colorScheme = darkColorScheme(
                 background = Bg, surface = Panel, primary = Green, onPrimary = Bg,
-                secondary = Blue, onBackground = White, onSurface = White
+                secondary = Blue, onBackground = White, onSurface = White,
+                surfaceVariant = Raised, onSurfaceVariant = Muted, outline = Outline, outlineVariant = Line,
+                surfaceContainer = Panel, error = Red
             )
         ) {
             val items = listOf(
@@ -34,18 +37,22 @@ fun NetFusionApp(engine: Engine) {
             Scaffold(
                 containerColor = Bg,
                 bottomBar = {
-                    NavigationBar(containerColor = Panel) {
+                    NavigationBar(containerColor = Panel, tonalElevation = 0.dp) {
                         items.forEach { (label, icon, index) ->
                             NavigationBarItem(
                                 selected = tab == index, onClick = { tab = index; account = false },
                                 icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label, fontSize = 9.sp, maxLines = 1) }
+                                label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Green, selectedTextColor = Green, indicatorColor = Green.copy(alpha = .16f),
+                                    unselectedIconColor = Muted, unselectedTextColor = Muted
+                                )
                             )
                         }
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                Box(Modifier.fillMaxSize().padding(padding).statusBarsPadding()) {
                     if (account) AccountScreen { account = false } else when (tab) {
                         0 -> DashboardScreen(engine) { account = true }
                         1 -> ConnectionsScreen(engine)

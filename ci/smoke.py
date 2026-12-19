@@ -113,6 +113,7 @@ if not wait_for("Admin panel", 40):
 show("admin")
 if not wait_for_prefix("Server monitor", 40):
     fail("monitor panel did not appear")
+tap("Users", 2)                                   # the subscription form lives on the Users tab
 fill("Username", "buyer1")
 fill("Password (new user or reset)", PASSWORD)
 tap("Activate / renew", 8)

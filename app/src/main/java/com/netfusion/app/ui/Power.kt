@@ -6,6 +6,8 @@ import android.net.VpnService
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -14,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,22 +39,36 @@ fun PowerCard(engine: Engine, openAccount: () -> Unit) {
     val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { connect() }
     val on = Tunnel.phase != Phase.OFF
 
+    val ring = when (Tunnel.phase) {
+        Phase.ON -> Green
+        Phase.OFF -> Outline
+        else -> Amber
+    }
     Card(highlight = Tunnel.phase == Phase.ON) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    val account = Account(context)
-                    when {
-                        on -> BondService.stop(context)
-                        account.server == null || account.token.isEmpty() -> openAccount()
-                        Build.VERSION.SDK_INT >= 33 -> notices.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else -> connect()
-                    }
-                },
-                shape = CircleShape, modifier = Modifier.size(132.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = if (on) Green else Line, contentColor = if (on) Bg else Green)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(184.dp).background(
+                    Brush.radialGradient(listOf(ring.copy(alpha = if (on) .22f else .08f), Color.Transparent)), CircleShape
+                ),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.PowerSettingsNew, contentDescription = "power", modifier = Modifier.size(56.dp))
+                Box(Modifier.size(156.dp).border(2.dp, ring.copy(alpha = .55f), CircleShape), contentAlignment = Alignment.Center) {
+                    Button(
+                        onClick = {
+                            val account = Account(context)
+                            when {
+                                on -> BondService.stop(context)
+                                account.server == null || account.token.isEmpty() -> openAccount()
+                                Build.VERSION.SDK_INT >= 33 -> notices.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                else -> connect()
+                            }
+                        },
+                        shape = CircleShape, modifier = Modifier.size(128.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (on) Green else Raised, contentColor = if (on) Bg else Green)
+                    ) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = "power", modifier = Modifier.size(54.dp))
+                    }
+                }
             }
             Text(
                 when (Tunnel.phase) {
@@ -66,6 +84,7 @@ fun PowerCard(engine: Engine, openAccount: () -> Unit) {
         if (Tunnel.phase == Phase.ON) {
             val alive = Tunnel.links.count { it.alive }
             Info(tr("Live paths", "مسیرهای زنده"), alive.toString())
+            HorizontalDivider(color = Line)
             Tunnel.links.forEach {
                 Info(it.type + if (it.alive) "" else tr(" (down)", " (قطع)"), "${num(it.rttMs, 0)} ms   ↑${bytes(it.sent)}  ↓${bytes(it.received)}")
             }
@@ -75,7 +94,7 @@ fun PowerCard(engine: Engine, openAccount: () -> Unit) {
             ))
         }
         TextButton(onClick = openAccount, modifier = Modifier.fillMaxWidth()) {
-            Text(tr("Account and subscription", "حساب کاربری و اشتراک"))
+            Text(tr("Account and subscription", "حساب کاربری و اشتراک"), color = Blue)
         }
     }
 }

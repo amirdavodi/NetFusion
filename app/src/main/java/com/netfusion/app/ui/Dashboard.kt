@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,13 +35,21 @@ fun DashboardScreen(engine: Engine, openAccount: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("NETFUSION", color = White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            Note("One Connection. Multiple Paths. Better Internet.")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BrandMark(40.dp)
+                Column {
+                    Text("NETFUSION", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Note("One Connection. Multiple Paths. Better Internet.")
+                }
+            }
         }
         item { PowerCard(engine, openAccount) }
         item {
             Card(highlight = online) {
-                Text(status, color = if (status == tr("Connected", "متصل")) Green else Amber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(status, color = if (status == tr("Connected", "متصل")) Green else Amber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Pill(if (engine.vpn) "VPN" else tr("Direct", "مستقیم"), if (engine.vpn) Green else Muted)
+                }
                 Info(tr("Active connections", "اتصال‌های فعال"), engine.paths.size.toString())
                 Info(tr("Network health", "امتیاز سلامت"), health?.let { "$it / 100" } ?: "N/A")
                 Info(tr("Monitoring time", "مدت پایش"), if (engine.monitoring) {
@@ -48,9 +57,10 @@ fun DashboardScreen(engine: Engine, openAccount: () -> Unit) {
                     "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
                 } else "N/A")
                 Info(tr("VPN", "VPN"), if (engine.vpn) tr("Active", "فعال") else tr("Off", "خاموش"))
-                Button(onClick = engine::toggleMonitoring, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (engine.monitoring) tr("Stop monitoring", "توقف پایش") else tr("Start monitoring", "شروع پایش"))
-                }
+                SecondaryButton(
+                    if (engine.monitoring) tr("Stop monitoring", "توقف پایش") else tr("Start monitoring", "شروع پایش"),
+                    engine::toggleMonitoring, Modifier.fillMaxWidth()
+                )
             }
         }
         item {
@@ -72,6 +82,7 @@ fun DashboardScreen(engine: Engine, openAccount: () -> Unit) {
                 "سرعت‌ها ترافیک واقعی همین لحظه‌ی گوشی است (در حالت بیکار نزدیک صفر). پینگ زمان اتصال TCP به ${engine.host} است و LOSS درصد ۲۰ تلاش آخر که ناموفق بوده."
             ))
         }
+        item { Section(tr("Live graphs", "نمودارهای زنده")) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Live", "1m", "5m", "15m", "1h").forEachIndexed { i, label ->

@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.1
+- Interface polish: app icon and dark theme, edge-to-edge layout, glowing power button, area charts with grid, usage gauges, status pills
+- Sign-in: paste server code, show/hide password, clearer errors
+- Admin panel split into Overview / Users / Server tabs, user search and status chips
 ## 0.4.0
 - Admin monitoring panel: CPU, RAM, disk, network charts, online users with per-path stats, logs, disconnect and restart
 - deploy/update.sh
