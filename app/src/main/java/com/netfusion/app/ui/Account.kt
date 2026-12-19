@@ -282,6 +282,7 @@ private fun AdminPanel(
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var days by remember { mutableStateOf("30") }
+    var quota by remember { mutableStateOf("") }
     var plan by remember { mutableStateOf("pro") }
     var price by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf(shop?.optString("payment").orEmpty()) }
@@ -344,6 +345,7 @@ private fun AdminPanel(
                 Field(name, { name = it; confirmDelete = false }, tr("Username", "نام کاربری"))
                 Field(password, { password = it }, tr("Password (new user or reset)", "رمز (کاربر جدید یا تغییر)"), secret = true)
                 Field(days, { days = it }, tr("Days to add", "روزهای افزوده"))
+                Field(quota, { quota = it.filter(Char::isDigit) }, tr("Data in GB (0 = unlimited, empty = plan default)", "حجم به گیگابایت (۰ = نامحدود، خالی = حجم پلن)"))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     shop?.list("plans")?.forEach { p ->
                         FilterChip(
@@ -354,8 +356,18 @@ private fun AdminPanel(
                 }
                 PrimaryButton(
                     tr("Activate / renew", "فعال‌سازی / تمدید"),
-                    { change { put("password", password).put("plan", plan).put("days", days.toIntOrNull() ?: 0) } },
+                    {
+                        change {
+                            put("password", password).put("plan", plan).put("days", days.toIntOrNull() ?: 0)
+                            quota.toIntOrNull()?.let { put("quotaGB", it) }
+                        }
+                    },
                     Modifier.fillMaxWidth(), enabled = name.isNotBlank()
+                )
+                SecondaryButton(
+                    tr("Set data only (keeps usage and dates)", "فقط حجم را تنظیم کن (مصرف و تاریخ حفظ می‌شود)"),
+                    { quota.toIntOrNull()?.let { gb -> change { put("quotaGB", gb) } } },
+                    Modifier.fillMaxWidth(), enabled = name.isNotBlank() && quota.toIntOrNull() != null
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SecondaryButton(tr("Block", "مسدود"), { change { put("disabled", true) } }, enabled = name.isNotBlank())
@@ -370,7 +382,7 @@ private fun AdminPanel(
             Section(tr("Users", "کاربران") + " · ${users.size}")
             Field(query, { query = it }, tr("Search users", "جست‌وجوی کاربر"))
             users.filter { it.optString("username").contains(query.trim(), ignoreCase = true) }.forEach { u ->
-                Card(highlight = u.optString("username") == name, onClick = { name = u.optString("username"); confirmDelete = false }) {
+                Card(highlight = u.optString("username") == name, onClick = { name = u.optString("username"); confirmDelete = false; quota = (u.optLong("quota") shr 30).toString() }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (u.optBoolean("online")) Box(Modifier.size(8.dp).clip(CircleShape).background(Green))

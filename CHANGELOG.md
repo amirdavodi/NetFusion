@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.2
+- Admin can set each subscriber's data allowance in GB (also data only, without resetting usage or dates)
 ## 0.4.1
 - Interface polish: app icon and dark theme, edge-to-edge layout, glowing power button, area charts with grid, usage gauges, status pills
 - Sign-in: paste server code, show/hide password, clearer errors
