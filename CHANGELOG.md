@@ -1,4 +1,7 @@
 # Changelog
+## 0.4.0
+- Admin monitoring panel: CPU, RAM, disk, network charts, online users with per-path stats, logs, disconnect and restart
+- deploy/update.sh
 ## 0.3.0
 - VPN with multi-path bonding and failover, bonding server, accounts, subscriptions, admin panel
 ## 0.2.1

@@ -106,8 +106,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app-debug.apk NetFusion.apk
-          gh release create "v0.3.0-build${{ github.run_number }}" NetFusion.apk netfusion-server-linux-* \
+          gh release create "v0.4.0-build${{ github.run_number }}" NetFusion.apk netfusion-server-linux-* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "NetFusion 0.3.0 (build ${{ github.run_number }})" \
-            --notes "Beta: VPN with multi-path bonding (needs your own server), accounts and subscriptions." \
+            --title "NetFusion 0.4.0 (build ${{ github.run_number }})" \
+            --notes "Beta: VPN with multi-path bonding (needs your own server), accounts, subscriptions and an admin monitoring panel." \
             --target "$GITHUB_SHA" --latest

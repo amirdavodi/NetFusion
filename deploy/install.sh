@@ -2,7 +2,7 @@
 # NetFusion server installer for Ubuntu/Debian (x86_64 or arm64). Run as root.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "Run as root: sudo sh install.sh"; exit 1; }
-PORT=8443
+PORT=${PORT:-8443}
 case "$(uname -m)" in
   x86_64) ARCH=amd64 ;;
   aarch64) ARCH=arm64 ;;

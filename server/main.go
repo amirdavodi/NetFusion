@@ -66,6 +66,8 @@ func main() {
 	code := flag.Bool("code", false, "print the server code and exit (needs -public)")
 	admin := flag.String("create-admin", "", "create or reset an administrator (password from NETFUSION_PASSWORD), then exit")
 	flag.Parse()
+	ring := &logRing{}
+	log.SetOutput(teeLogs(ring))
 
 	if err := os.MkdirAll(*data, 0o700); err != nil {
 		log.Fatal(err)
@@ -114,9 +116,11 @@ func main() {
 	}
 	tunnel := newTunnel(conn, tun, store)
 	go tunnel.run()
+	monitor := newMonitor(ring)
+	go monitor.run(func() int { tunnel.mu.Lock(); defer tunnel.mu.Unlock(); return len(tunnel.byID) })
 
 	server := &http.Server{
-		Addr: fmt.Sprintf(":%d", *port), Handler: newAPI(store, tunnel).handler(),
+		Addr: fmt.Sprintf(":%d", *port), Handler: newAPI(store, tunnel, monitor).handler(),
 		TLSConfig:    &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 30 * time.Second,

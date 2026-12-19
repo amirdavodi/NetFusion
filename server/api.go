@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,14 +22,15 @@ type login struct {
 type API struct {
 	store  *Store
 	tunnel *Tunnel
+	mon    *Monitor
 
 	mu     sync.Mutex
 	tokens map[string]login
 	hits   map[string][]time.Time
 }
 
-func newAPI(s *Store, t *Tunnel) *API {
-	return &API{store: s, tunnel: t, tokens: map[string]login{}, hits: map[string][]time.Time{}}
+func newAPI(s *Store, t *Tunnel, m *Monitor) *API {
+	return &API{store: s, tunnel: t, mon: m, tokens: map[string]login{}, hits: map[string][]time.Time{}}
 }
 
 func (a *API) limited(key string, max int, per time.Duration) bool {
@@ -205,14 +208,67 @@ func (a *API) handler() http.Handler {
 		if !admin(w, r) {
 			return
 		}
+		sessions := a.tunnel.stats()
+		online := map[string]bool{}
+		for _, s := range sessions {
+			online[s["username"].(string)] = true
+		}
 		a.store.mu.Lock()
 		users := []map[string]any{}
 		for _, u := range a.store.db.Users {
-			users = append(users, view(*u))
+			v := view(*u)
+			v["online"] = online[u.Username]
+			users = append(users, v)
 		}
 		a.store.mu.Unlock()
 		sort.Slice(users, func(i, j int) bool { return users[i]["username"].(string) < users[j]["username"].(string) })
-		reply(w, 200, map[string]any{"users": users, "sessions": a.tunnel.stats()})
+		reply(w, 200, map[string]any{"users": users, "sessions": sessions})
+	})
+
+	mux.HandleFunc("GET /api/admin/status", func(w http.ResponseWriter, r *http.Request) {
+		if !admin(w, r) {
+			return
+		}
+		a.store.mu.Lock()
+		n := len(a.store.db.Users)
+		a.store.mu.Unlock()
+		reply(w, 200, a.mon.status(a.tunnel, n))
+	})
+
+	mux.HandleFunc("GET /api/admin/logs", func(w http.ResponseWriter, r *http.Request) {
+		if !admin(w, r) {
+			return
+		}
+		reply(w, 200, map[string]string{"text": a.mon.logs.text(80)})
+	})
+
+	// Disconnects a user's live session. The user can reconnect unless blocked.
+	post("/api/admin/kick", func(w http.ResponseWriter, r *http.Request, b request) {
+		if !admin(w, r) {
+			return
+		}
+		a.tunnel.drop(strings.ToLower(strings.TrimSpace(b.Username)))
+		reply(w, 200, map[string]bool{"ok": true})
+	})
+
+	// Saves data and exits; systemd (Restart=always) starts the server again.
+	post("/api/admin/restart", func(w http.ResponseWriter, r *http.Request, _ request) {
+		if !admin(w, r) {
+			return
+		}
+		a.store.mu.Lock()
+		err := a.store.save()
+		a.store.mu.Unlock()
+		if err != nil {
+			fail(w, 500, "could not save")
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+		log.Println("restart requested by an administrator")
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			os.Exit(0)
+		}()
 	})
 
 	// Creates a user, or changes an existing one. Days are added to the remaining time.

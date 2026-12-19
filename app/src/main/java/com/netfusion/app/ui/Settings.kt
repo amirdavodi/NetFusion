@@ -111,7 +111,7 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title("NetFusion 0.3.0 Beta")
+                Title("NetFusion 0.4.0 Beta")
                 Note("One Connection. Multiple Paths. Better Internet.")
             }
         }

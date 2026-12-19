@@ -56,6 +56,9 @@ fun AccountScreen(close: () -> Unit) {
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<JSONObject?>(null) }
+    var showLogs by remember { mutableStateOf(false) }
+    var logs by remember { mutableStateOf("") }
 
     fun request(action: suspend (Api) -> Unit) {
         val server = ServerCode.parse(code) ?: run { message = "server code?"; return }
@@ -91,6 +94,26 @@ fun AccountScreen(close: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { if (account.server != null) request { } }
+
+    // Live server monitor: refreshed every 4 seconds while an administrator has this screen open.
+    val isAdmin = me?.optString("role") == "admin"
+    LaunchedEffect(isAdmin, showLogs) {
+        val server = ServerCode.parse(code)
+        if (!isAdmin || server == null) return@LaunchedEffect
+        while (true) {
+            try {
+                val api = Api(server, account.token)
+                status = api.call("/api/admin/status")
+                overview = api.call("/api/admin/overview")
+                if (showLogs) logs = api.call("/api/admin/logs").optString("text")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // keep the last values; the next round tries again
+            }
+            kotlinx.coroutines.delay(4000)
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = close) { Text(tr("Back", "بازگشت")) }
@@ -146,12 +169,17 @@ fun AccountScreen(close: () -> Unit) {
             if (payment.isNotEmpty()) Card { Title(tr("How to subscribe", "روش خرید")); Text(payment, color = White, fontSize = 13.sp) }
         }
 
-        overview?.let { AdminPanel(it, shop, ::request) }
+        overview?.let {
+            AdminPanel(it, shop, status, showLogs, logs, { showLogs = !showLogs }, ::request)
+        }
     }
 }
 
 @Composable
-private fun AdminPanel(data: JSONObject, shop: JSONObject?, request: (suspend (Api) -> Unit) -> Unit) {
+private fun AdminPanel(
+    data: JSONObject, shop: JSONObject?, status: JSONObject?, showLogs: Boolean, logs: String,
+    toggleLogs: () -> Unit, request: (suspend (Api) -> Unit) -> Unit
+) {
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var days by remember { mutableStateOf("30") }
@@ -165,6 +193,7 @@ private fun AdminPanel(data: JSONObject, shop: JSONObject?, request: (suspend (A
     }
 
     Title(tr("Admin panel", "پنل مدیریت"))
+    status?.let { ServerMonitor(it) }
     Card {
         Title(tr("User and subscription", "کاربر و اشتراک"))
         Field(name, { name = it; confirmDelete = false }, tr("Username", "نام کاربری"))
@@ -201,17 +230,95 @@ private fun AdminPanel(data: JSONObject, shop: JSONObject?, request: (suspend (A
     val sessions = data.list("sessions")
     Card {
         Title(tr("Online now", "آنلاین") + ": ${sessions.size}")
+        if (sessions.isEmpty()) Note(tr("Nobody is connected.", "کسی متصل نیست."))
         sessions.forEach { s ->
             val paths = s.list("paths")
-            Info(s.optString("username"), "${paths.size} path  ↑${bytes(paths.sumOf { it.optLong("up") })}  ↓${bytes(paths.sumOf { it.optLong("down") })}")
+            val minutes = (System.currentTimeMillis() / 1000 - s.optLong("since")) / 60
+            Title(s.optString("username"))
+            Info(tr("IP / mode / time", "IP / حالت / مدت"), "${s.optString("ip")}  ${s.optString("mode")}  ${minutes}m")
+            paths.forEach { p ->
+                Info(
+                    tr("Path", "مسیر") + " ${p.optInt("id")}" + if (p.optBoolean("alive")) "" else tr(" (down)", " (قطع)"),
+                    "${num(p.optDouble("rtt"), 0)} ms  ↑${bytes(p.optLong("up"))} ↓${bytes(p.optLong("down"))}  ×${num(p.optDouble("weight"), 2)}"
+                )
+            }
+            OutlinedButton(onClick = { request { api -> api.call("/api/admin/kick", JSONObject().put("username", s.optString("username"))) } }) {
+                Text(tr("Disconnect", "قطع اتصال"))
+            }
         }
+    }
+    Card {
+        Title(tr("Server control", "کنترل سرور"))
+        var confirmRestart by remember { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = toggleLogs) { Text(if (showLogs) tr("Hide logs", "بستن لاگ") else tr("Show logs", "نمایش لاگ")) }
+            OutlinedButton(onClick = {
+                if (confirmRestart) request { api ->
+                    runCatching { api.call("/api/admin/restart", JSONObject()) }
+                    kotlinx.coroutines.delay(6000) // the service comes back by itself
+                }
+                confirmRestart = !confirmRestart
+            }) { Text(if (confirmRestart) tr("Tap again to restart", "دوباره بزن") else tr("Restart server", "ری‌استارت سرور")) }
+        }
+        if (showLogs) Text(
+            logs.ifEmpty { "…" }, color = Muted, fontSize = 10.sp, lineHeight = 14.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+        )
     }
     val users = data.list("users")
     Title(tr("Users", "کاربران") + ": ${users.size}")
     users.forEach { u ->
         Card {
             TextButton(onClick = { name = u.optString("username"); confirmDelete = false }) { Text(u.optString("username")) }
-            Info(status(u), u.optString("plan").ifEmpty { "—" } + "  " + bytes(u.optLong("used")))
+            Info(
+                status(u) + if (u.optBoolean("online")) "  •  " + tr("online", "آنلاین") else "",
+                u.optString("plan").ifEmpty { "—" } + "  " + bytes(u.optLong("used"))
+            )
         }
+    }
+}
+
+private fun duration(seconds: Double): String {
+    val s = seconds.toLong()
+    return if (s >= 86400) "${s / 86400}d ${s / 3600 % 24}h" else "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+}
+
+@Composable
+private fun ServerMonitor(s: JSONObject) {
+    val history = s.optJSONArray("history")?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
+    fun mbps(bytesPerSecond: Double) = bytesPerSecond * 8 / 1e6
+    val memTotal = s.optLong("memTotal")
+    val memUsed = memTotal - s.optLong("memFree")
+    val diskTotal = s.optLong("diskTotal")
+    val diskUsed = diskTotal - s.optLong("diskFree")
+    val udp = s.optJSONObject("udp")
+    val window = 3_600_000L
+
+    Card(highlight = true) {
+        Title(tr("Server monitor", "مانیتور سرور") + "  v" + s.optString("version"))
+        Info("CPU", "${num(s.optDouble("cpu"), 0)} %  (${s.optInt("cpus")} core)")
+        Info("RAM", "${bytes(memUsed)} / ${bytes(memTotal)}")
+        Info(tr("Disk", "دیسک"), "${bytes(diskUsed)} / ${bytes(diskTotal)}")
+        val load = s.optJSONArray("load")
+        Info("Load", if (load == null) "N/A" else List(load.length()) { load.optString(it) }.joinToString("  "))
+        Info(tr("Server uptime", "روشن بودن سرور"), duration(s.optDouble("uptime")))
+        Info(tr("Service uptime", "اجرای سرویس"), duration(s.optDouble("process")))
+        Info(tr("Network now", "شبکه‌ی لحظه‌ای"), "↓${num(mbps(s.optDouble("rxRate")), 2)}  ↑${num(mbps(s.optDouble("txRate")), 2)} Mbps")
+        Info(tr("Network total", "مجموع شبکه"), "↓${bytes(s.optLong("rxTotal"))}  ↑${bytes(s.optLong("txTotal"))}")
+        Info(tr("Tunnel total", "مجموع تونل"), "↓${bytes(s.optLong("tunnelRx"))}  ↑${bytes(s.optLong("tunnelTx"))}")
+        Info(tr("Users / online", "کاربران / آنلاین"), "${s.optInt("users")} / ${s.optInt("online")}")
+        if (udp != null) Info(
+            "UDP", "rx ${udp.optLong("received")}  unknown ${udp.optLong("unknownSession")}  bad ${udp.optLong("badAuth")}"
+        )
+    }
+    if (history.size >= 2) {
+        val end = history.last().optLong("t")
+        fun series(key: String, scale: Double = 1.0) = history.map { it.optLong("t") to (it.optDouble(key) * scale) as Double? }
+        Card { Title("CPU (%)"); Chart(series("cpu"), window.coerceAtMost((end - history.first().optLong("t")).coerceAtLeast(10_000)), Amber) }
+        Card { Title(tr("Download (Mbps)", "دانلود سرور (Mbps)")); Chart(series("rx", 8 / 1e6), window.coerceAtMost((end - history.first().optLong("t")).coerceAtLeast(10_000)), Green) }
+        Card { Title(tr("Upload (Mbps)", "آپلود سرور (Mbps)")); Chart(series("tx", 8 / 1e6), window.coerceAtMost((end - history.first().optLong("t")).coerceAtLeast(10_000)), Blue) }
+        Card { Title(tr("Online users", "کاربران آنلاین")); Chart(series("users"), window.coerceAtMost((end - history.first().optLong("t")).coerceAtLeast(10_000)), Green) }
+    } else {
+        Note(tr("Charts appear after a few seconds.", "نمودارها چند ثانیه‌ی دیگر ظاهر می‌شوند."))
     }
 }

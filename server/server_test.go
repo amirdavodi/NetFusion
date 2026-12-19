@@ -77,7 +77,7 @@ func TestAccountsAndSubscriptions(t *testing.T) {
 	}
 	conn, _ := net.ListenUDP("udp", &net.UDPAddr{})
 	defer conn.Close()
-	h := newAPI(store, newTunnel(conn, &bytes.Buffer{}, store)).handler()
+	h := newAPI(store, newTunnel(conn, &bytes.Buffer{}, store), newMonitor(&logRing{})).handler()
 	call := func(method, path, token, body string) (int, map[string]any) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -109,5 +109,73 @@ func TestAccountsAndSubscriptions(t *testing.T) {
 	call("POST", "/api/admin/user", boss, `{"username":"sara","disabled":true}`)
 	if code, _ := call("POST", "/api/session", user, "{}"); code != 401 {
 		t.Fatal("disabled user still works", code)
+	}
+}
+
+func TestMonitorParsing(t *testing.T) {
+	idle, total := cpuTimes("cpu  100 0 50 800 50 0 0 0 0 0\ncpu0 1 2 3")
+	if idle != 850 || total != 1000 {
+		t.Fatal(idle, total)
+	}
+	rx, tx, tr, tt2 := netTotals(`Inter-|   Receive
+ face |bytes packets errs drop fifo frame compressed multicast|bytes packets
+    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0
+  eth0: 1000 2 0 0 0 0 0 0 500 1 0 0 0 0 0 0
+   nf0: 70 1 0 0 0 0 0 0 80 1 0 0 0 0 0 0
+`)
+	if rx != 1000 || tx != 500 || tr != 70 || tt2 != 80 {
+		t.Fatal(rx, tx, tr, tt2)
+	}
+	total2, avail := memInfo("MemTotal:  2048 kB\nMemAvailable:  1024 kB\n")
+	if total2 != 2048<<10 || avail != 1024<<10 {
+		t.Fatal(total2, avail)
+	}
+	ring := &logRing{}
+	for i := 0; i < 400; i++ {
+		_, _ = ring.Write([]byte("line\n"))
+	}
+	if len(strings.Split(ring.text(80), "\n")) != 80 {
+		t.Fatal("log ring")
+	}
+}
+
+func TestAdminMonitorEndpoints(t *testing.T) {
+	store, _ := openStore(filepath.Join(t.TempDir(), "d.json"))
+	_, _ = store.create("boss", "boss-password", "admin")
+	_, _ = store.create("sara", "sara-password", "user")
+	conn, _ := net.ListenUDP("udp", &net.UDPAddr{})
+	defer conn.Close()
+	mon := newMonitor(&logRing{})
+	mon.sample(0)
+	h := newAPI(store, newTunnel(conn, &bytes.Buffer{}, store), mon).handler()
+	call := func(method, path, token, body string) (int, map[string]any) {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	_, l := call("POST", "/api/login", "", `{"username":"boss","password":"boss-password"}`)
+	_, s := call("POST", "/api/login", "", `{"username":"sara","password":"sara-password"}`)
+	boss, sara := l["token"].(string), s["token"].(string)
+	for _, p := range []string{"/api/admin/status", "/api/admin/logs", "/api/admin/overview"} {
+		if code, _ := call("GET", p, sara, ""); code != 403 {
+			t.Fatal("user reached", p, code)
+		}
+		if code, _ := call("GET", p, "", ""); code != 403 {
+			t.Fatal("anonymous reached", p, code)
+		}
+	}
+	if code, _ := call("POST", "/api/admin/restart", sara, "{}"); code != 403 {
+		t.Fatal("user can restart", code)
+	}
+	code, st := call("GET", "/api/admin/status", boss, "")
+	if code != 200 || st["version"] != version || st["history"] == nil || st["users"].(float64) != 2 {
+		t.Fatal(code, st)
+	}
+	if code, _ := call("POST", "/api/admin/kick", boss, `{"username":"sara"}`); code != 200 {
+		t.Fatal(code)
 	}
 }

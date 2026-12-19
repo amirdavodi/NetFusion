@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"sort"
 	"sync"
 	"time"
 )
@@ -28,6 +29,7 @@ type session struct {
 	out   uint64
 	seq   uint32
 	last  time.Time
+	since time.Time
 	bytes int64 // not yet charged to the user
 }
 
@@ -67,7 +69,7 @@ func (t *Tunnel) newSession(user string) (*session, error) {
 	}
 	s := &session{
 		id: binary.BigEndian.Uint64(randomBytes(8)), user: user, key: randomBytes(32), ip: ip,
-		paths: map[byte]*pathState{}, addrs: map[byte]netip.AddrPort{}, recv: map[byte]uint64{}, last: time.Now(),
+		paths: map[byte]*pathState{}, addrs: map[byte]netip.AddrPort{}, recv: map[byte]uint64{}, last: time.Now(), since: time.Now(),
 	}
 	aead, err := newAEAD(s.key)
 	if err != nil {
@@ -214,14 +216,23 @@ func (t *Tunnel) forward(ip []byte) {
 func (t *Tunnel) stats() []map[string]any {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := time.Now()
+	modes := map[byte]string{modeSmart: "smart", modeGaming: "gaming", modeSpeed: "download", modeStability: "stability"}
 	out := []map[string]any{}
 	for _, s := range t.byID {
 		paths := []map[string]any{}
 		for id, p := range s.paths {
-			paths = append(paths, map[string]any{"id": id, "rtt": p.rtt, "up": s.recv[id], "down": p.sent})
+			paths = append(paths, map[string]any{
+				"id": id, "rtt": p.rtt, "up": s.recv[id], "down": p.sent,
+				"weight": p.weight, "alive": now.Sub(p.lastSeen) < 4*time.Second,
+			})
 		}
-		out = append(out, map[string]any{"username": s.user, "paths": paths})
+		sort.Slice(paths, func(i, j int) bool { return paths[i]["id"].(byte) < paths[j]["id"].(byte) })
+		out = append(out, map[string]any{
+			"username": s.user, "ip": s.ip.String(), "since": s.since.Unix(), "mode": modes[s.mode], "paths": paths,
+		})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["username"].(string) < out[j]["username"].(string) })
 	return out
 }
 

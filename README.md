@@ -4,6 +4,10 @@ One Connection. Multiple Paths. Better Internet.
 
 Android app plus a self-hosted server that uses Wi-Fi and mobile data at the same time.
 
+## 0.4.0 Beta (adds the admin monitoring panel)
+
+Update an existing server: `curl -fL https://raw.githubusercontent.com/amirdavodi/NetFusion/main/deploy/update.sh | sudo sh`
+
 ## 0.3.0 Beta
 - Phone-wide VPN (IPv4) over every available network, AES-256-GCM
 - Packet-level bonding with reordering; modes: Smart, Gaming, Download Boost, Stability

@@ -103,6 +103,8 @@ tap("Sign in", 8)
 if not wait_for("Admin panel", 40):
     fail("admin panel did not open")
 show("admin")
+if not wait_for("Server monitor", 40):
+    fail("monitor panel did not appear")
 fill("Username", "buyer1")
 fill("Password (new user or reset)", PASSWORD)
 tap("Activate / renew", 8)
@@ -111,6 +113,10 @@ users = {u["username"]: u for u in server("/api/admin/overview", boss)["users"]}
 if not users.get("buyer1", {}).get("active"):
     fail("subscription was not activated: %s" % users)
 print("subscriber activated on server")
+status = server("/api/admin/status", boss)
+if not status.get("version") or status.get("memTotal", 0) <= 0:
+    fail("status endpoint is empty: %s" % status)
+print("status ok: version %s, memTotal %s, history %d" % (status["version"], status["memTotal"], len(status["history"])))
 
 # Subscriber: sign in and connect.
 tap("Sign out", 3)
