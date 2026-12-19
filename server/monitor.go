@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const version = "0.4.0"
+const version = "0.4.3"
 
 // Sample is one point of the history shown in the admin app. T is unix milliseconds.
 type Sample struct {

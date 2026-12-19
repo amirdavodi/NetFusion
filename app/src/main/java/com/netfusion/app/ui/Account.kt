@@ -283,6 +283,7 @@ private fun AdminPanel(
     var password by remember { mutableStateOf("") }
     var days by remember { mutableStateOf("30") }
     var quota by remember { mutableStateOf("") }
+    var inMb by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf("pro") }
     var price by remember { mutableStateOf("") }
     var payment by remember { mutableStateOf(shop?.optString("payment").orEmpty()) }
@@ -345,7 +346,16 @@ private fun AdminPanel(
                 Field(name, { name = it; confirmDelete = false }, tr("Username", "نام کاربری"))
                 Field(password, { password = it }, tr("Password (new user or reset)", "رمز (کاربر جدید یا تغییر)"), secret = true)
                 Field(days, { days = it }, tr("Days to add", "روزهای افزوده"))
-                Field(quota, { quota = it.filter(Char::isDigit) }, tr("Data in GB (0 = unlimited, empty = plan default)", "حجم به گیگابایت (۰ = نامحدود، خالی = حجم پلن)"))
+                Field(quota, { quota = it.filter(Char::isDigit) }, tr("Data (0 = unlimited, empty = plan default)", "حجم (۰ = نامحدود، خالی = حجم پلن)"))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(false to "GB", true to "MB").forEach { (mb, label) ->
+                        FilterChip(
+                            selected = inMb == mb, onClick = { inMb = mb }, label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Green.copy(alpha = .2f), selectedLabelColor = Green)
+                        )
+                    }
+                    if (inMb) Note(tr("MB: 0 or at least 100", "مگابایت: ۰ یا حداقل ۱۰۰"))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     shop?.list("plans")?.forEach { p ->
                         FilterChip(
@@ -359,15 +369,15 @@ private fun AdminPanel(
                     {
                         change {
                             put("password", password).put("plan", plan).put("days", days.toIntOrNull() ?: 0)
-                            quota.toIntOrNull()?.let { put("quotaGB", it) }
+                            quota.toIntOrNull()?.let { put(if (inMb) "quotaMB" else "quotaGB", it) }
                         }
                     },
                     Modifier.fillMaxWidth(), enabled = name.isNotBlank()
                 )
                 SecondaryButton(
                     tr("Set data only (keeps usage and dates)", "فقط حجم را تنظیم کن (مصرف و تاریخ حفظ می‌شود)"),
-                    { quota.toIntOrNull()?.let { gb -> change { put("quotaGB", gb) } } },
-                    Modifier.fillMaxWidth(), enabled = name.isNotBlank() && quota.toIntOrNull() != null
+                    { quota.toIntOrNull()?.let { n -> change { put(if (inMb) "quotaMB" else "quotaGB", n) } } },
+                    Modifier.fillMaxWidth(), enabled = name.isNotBlank() && quota.toIntOrNull().let { it != null && (!inMb || it == 0 || it >= 100) }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SecondaryButton(tr("Block", "مسدود"), { change { put("disabled", true) } }, enabled = name.isNotBlank())
@@ -382,7 +392,10 @@ private fun AdminPanel(
             Section(tr("Users", "کاربران") + " · ${users.size}")
             Field(query, { query = it }, tr("Search users", "جست‌وجوی کاربر"))
             users.filter { it.optString("username").contains(query.trim(), ignoreCase = true) }.forEach { u ->
-                Card(highlight = u.optString("username") == name, onClick = { name = u.optString("username"); confirmDelete = false; quota = (u.optLong("quota") shr 30).toString() }) {
+                Card(highlight = u.optString("username") == name, onClick = { name = u.optString("username"); confirmDelete = false; 
+                    val q = u.optLong("quota")
+                    if (q != 0L && q % (1L shl 30) != 0L) { inMb = true; quota = (q shr 20).toString() } else { inMb = false; quota = (q shr 30).toString() }
+                }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (u.optBoolean("online")) Box(Modifier.size(8.dp).clip(CircleShape).background(Green))
@@ -390,7 +403,7 @@ private fun AdminPanel(
                         }
                         Pill(status(u), tone(u))
                     }
-                    Info(u.optString("plan").ifEmpty { "—" }, bytes(u.optLong("used")))
+                    Info(u.optString("plan").ifEmpty { "—" }, bytes(u.optLong("used")) + " / " + (u.optLong("quota").takeIf { it > 0 }?.let { bytes(it) } ?: "∞"))
                 }
             }
             if (users.isNotEmpty()) Note(tr("Tap a user to load it into the form above.", "روی کاربر بزنید تا در فرم بالا قرار بگیرد."))

@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.3
+- Data allowance can be set in MB (0 or at least 100) as well as GB; the user list shows used / allowance. Server update needed (deploy/update.sh).
 ## 0.4.2
 - Admin can set each subscriber's data allowance in GB (also data only, without resetting usage or dates)
 ## 0.4.1

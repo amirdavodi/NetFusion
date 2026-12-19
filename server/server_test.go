@@ -106,6 +106,21 @@ func TestAccountsAndSubscriptions(t *testing.T) {
 	if code, out := call("POST", "/api/session", user, "{}"); code != 200 || out["ip"] != "10.66.0.2" {
 		t.Fatal(code, out)
 	}
+	if code, out := call("POST", "/api/admin/user", boss, `{"username":"sara","quotaMB":250}`); code != 200 {
+		t.Fatal(code, out)
+	}
+	if _, me := call("GET", "/api/me", user, ""); me["quota"].(float64) != float64(250<<20) {
+		t.Fatal("quota not 250 MB:", me["quota"])
+	}
+	if code, _ := call("POST", "/api/admin/user", boss, `{"username":"sara","quotaMB":50}`); code != 400 {
+		t.Fatal("quota below 100 MB was accepted", code)
+	}
+	if code, _ := call("POST", "/api/admin/user", boss, `{"username":"sara","quotaMB":0}`); code != 200 {
+		t.Fatal(code)
+	}
+	if _, me := call("GET", "/api/me", user, ""); me["quota"].(float64) != 0 {
+		t.Fatal("quota not unlimited:", me["quota"])
+	}
 	call("POST", "/api/admin/user", boss, `{"username":"sara","disabled":true}`)
 	if code, _ := call("POST", "/api/session", user, "{}"); code != 401 {
 		t.Fatal("disabled user still works", code)

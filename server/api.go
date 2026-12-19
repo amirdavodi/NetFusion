@@ -74,6 +74,7 @@ type request struct {
 	Plan     string  `json:"plan"`
 	Days     int     `json:"days"`
 	QuotaGB  *int    `json:"quotaGB"`
+	QuotaMB  *int    `json:"quotaMB"` // 0 = unlimited, otherwise at least 100
 	Disabled *bool   `json:"disabled"`
 	Delete   bool    `json:"delete"`
 	Name     string  `json:"name"`
@@ -297,6 +298,10 @@ func (a *API) handler() http.Handler {
 			fail(w, 400, "administrator accounts are changed on the server")
 			return
 		}
+		if b.QuotaMB != nil && *b.QuotaMB != 0 && (*b.QuotaMB < 100 || *b.QuotaMB > 10_000_000) {
+			fail(w, 400, "data in MB must be 0 (unlimited) or between 100 and 10000000")
+			return
+		}
 		if b.Delete {
 			delete(a.store.db.Users, name)
 			a.revoke(name)
@@ -319,6 +324,9 @@ func (a *API) handler() http.Handler {
 			}
 			if b.QuotaGB != nil && *b.QuotaGB >= 0 {
 				u.Quota = int64(*b.QuotaGB) << 30
+			}
+			if b.QuotaMB != nil && *b.QuotaMB >= 0 {
+				u.Quota = int64(*b.QuotaMB) << 20
 			}
 			if b.Disabled != nil {
 				u.Disabled = *b.Disabled
