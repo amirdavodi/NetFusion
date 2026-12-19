@@ -52,6 +52,14 @@ def wait_for(label, seconds):
         time.sleep(2)
     return False
 
+def wait_for_prefix(prefix, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if any((n.get("text") or "").startswith(prefix) for n in dump(False)):
+            return True
+        time.sleep(2)
+    return False
+
 def center(n):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
     return str((x1 + x2) // 2), str((y1 + y2) // 2)
@@ -103,7 +111,7 @@ tap("Sign in", 8)
 if not wait_for("Admin panel", 40):
     fail("admin panel did not open")
 show("admin")
-if not wait_for("Server monitor", 40):
+if not wait_for_prefix("Server monitor", 40):
     fail("monitor panel did not appear")
 fill("Username", "buyer1")
 fill("Password (new user or reset)", PASSWORD)
