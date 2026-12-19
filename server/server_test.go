@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +197,90 @@ func TestAdminMonitorEndpoints(t *testing.T) {
 	}
 	if code, _ := call("POST", "/api/admin/kick", boss, `{"username":"sara"}`); code != 200 {
 		t.Fatal(code)
+	}
+}
+
+func TestTCPTransport(t *testing.T) {
+	store, _ := openStore(filepath.Join(t.TempDir(), "d.json"))
+	_, _ = store.create("boss", "boss-password", "admin")
+	conn, _ := net.ListenUDP("udp", &net.UDPAddr{})
+	defer conn.Close()
+	srv := httptest.NewServer(newAPI(store, newTunnel(conn, &bytes.Buffer{}, store), newMonitor(&logRing{})).handler())
+	defer srv.Close()
+	call := func(path, token, body string) map[string]any {
+		r, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out := map[string]any{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	boss := call("/api/login", "", `{"username":"boss","password":"boss-password"}`)["token"].(string)
+	call("/api/admin/user", boss, `{"username":"sara","password":"sara-password","plan":"pro","days":30}`)
+	sara := call("/api/login", "", `{"username":"sara","password":"sara-password"}`)["token"].(string)
+	info := call("/api/session", sara, "{}")
+	key, _ := base64.StdEncoding.DecodeString(info["key"].(string))
+	id, _ := strconv.ParseUint(info["session"].(string), 16, 64)
+	aead, _ := newAEAD(key)
+
+	dial := func() net.Conn {
+		c, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_, _ = c.Write([]byte("POST /tunnel HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"))
+		return c
+	}
+	c := dial()
+	defer c.Close()
+	br := bufio.NewReader(c)
+	if line, _ := br.ReadString('\n'); !strings.HasPrefix(line, "HTTP/1.1 200") {
+		t.Fatal("handshake:", line)
+	}
+	for {
+		if line, _ := br.ReadString('\n'); line == "\r\n" || line == "" {
+			break
+		}
+	}
+	ping := make([]byte, 21)
+	ping[0] = 1 // path id
+	binary.BigEndian.PutUint64(ping[5:], 12345)
+	pkt := seal(aead, dirClient, typePing, id, 1, ping)
+	frame := append([]byte{byte(len(pkt) >> 8), byte(len(pkt))}, pkt...)
+	if _, err := c.Write(frame); err != nil {
+		t.Fatal(err)
+	}
+	var head [2]byte
+	if _, err := io.ReadFull(br, head[:]); err != nil {
+		t.Fatal("no pong over TCP:", err)
+	}
+	reply := make([]byte, int(binary.BigEndian.Uint16(head[:])))
+	if _, err := io.ReadFull(br, reply); err != nil {
+		t.Fatal(err)
+	}
+	typ, _, plain, err := open(aead, dirServer, reply)
+	if err != nil || typ != typePong || plain[0] != 1 || binary.BigEndian.Uint64(plain[1:]) != 12345 {
+		t.Fatal(typ, plain, err)
+	}
+
+	// A connection whose first frame is not from a live session is closed.
+	bad := dial()
+	defer bad.Close()
+	junk := make([]byte, 40)
+	_, _ = bad.Write(append([]byte{0, 40}, junk...))
+	_ = bad.SetReadDeadline(time.Now().Add(3 * time.Second))
+	rd := bufio.NewReader(bad)
+	for {
+		if _, err := rd.ReadByte(); err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Fatal("unauthenticated TCP connection was kept open")
+			}
+			break
+		}
 	}
 }

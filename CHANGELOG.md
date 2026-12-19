@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.0
+- TCP transport for networks that block UDP (Settings: Use TCP), server endpoint POST /tunnel
+- Cloudflare relay: server code can end with @worker.host/location; the app tunnels over WebSocket through a Worker (relay/worker.js) with TLS end to end
+- Server update needed (deploy/update.sh)
 ## 0.4.3
 - Data allowance can be set in MB (0 or at least 100) as well as GB; the user list shows used / allowance. Server update needed (deploy/update.sh).
 ## 0.4.2

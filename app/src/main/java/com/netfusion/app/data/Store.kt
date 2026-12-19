@@ -34,6 +34,11 @@ class Store(context: Context) {
         get() = p.getBoolean("cellular", false)
         set(v) = p.edit().putBoolean("cellular", v).apply()
 
+    /** Carry the tunnel over TCP instead of UDP, for networks that block UDP. */
+    var tcp: Boolean
+        get() = p.getBoolean("tcp", false)
+        set(v) = p.edit().putBoolean("tcp", v).apply()
+
     var bondCellular: Boolean
         get() = p.getBoolean("bondCellular", true)
         set(v) = p.edit().putBoolean("bondCellular", v).apply()

@@ -1,0 +1,104 @@
+package com.netfusion.app.tunnel
+
+import android.net.Network
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+
+/** Makes every socket OkHttp creates leave through [protect], i.e. outside the VPN. */
+private class ProtectedFactory(private val base: SocketFactory, private val protect: (Socket) -> Unit) : SocketFactory() {
+    private fun <T : Socket> T.guard(): T {
+        runCatching { reuseAddress } // makes sure the file descriptor exists
+        protect(this)
+        return this
+    }
+
+    override fun createSocket() = base.createSocket().guard()
+    override fun createSocket(host: String, port: Int) = base.createSocket(host, port).guard()
+    override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int) = base.createSocket(host, port, local, localPort).guard()
+    override fun createSocket(host: InetAddress, port: Int) = base.createSocket(host, port).guard()
+    override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int) = base.createSocket(host, port, local, localPort).guard()
+}
+
+/**
+ * A byte stream to the bonding server through the Cloudflare relay Worker:
+ * app --WebSocket (wss)--> Worker --TCP--> server. TLS runs end to end with the server's pinned
+ * certificate, so the relay carries ciphertext only.
+ */
+class RelayConnection private constructor(
+    val input: InputStream, val output: OutputStream, private val shutdown: () -> Unit
+) : Closeable {
+    override fun close() = shutdown()
+
+    companion object {
+        /** [network] and [protect] are optional: without them the default route is used (account screen). */
+        fun open(
+            server: ServerCode, network: Network?, protect: (Socket) -> Unit = {}, timeoutMs: Long = 12_000
+        ): RelayConnection {
+            val relayHost = server.relayHost ?: throw IOException("the server code has no relay")
+            val base = network?.socketFactory ?: SocketFactory.getDefault()
+            val client = OkHttpClient.Builder()
+                .socketFactory(ProtectedFactory(base, protect))
+                .dns(object : Dns {
+                    override fun lookup(hostname: String) = network?.getAllByName(hostname)?.toList() ?: Dns.SYSTEM.lookup(hostname)
+                })
+                .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(0, TimeUnit.MILLISECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .build()
+            val reference = AtomicReference<WebSocket>()
+            val opened = CountDownLatch(1)
+            var failure: Throwable? = null
+            val pipe = TlsPipe(server.host, server.port, PinnedTrust(server.fingerprint)) { chunk ->
+                val socket = reference.get() ?: throw IOException("relay is not connected")
+                if (!socket.send(chunk.toByteString())) throw IOException("relay connection closed")
+            }
+            val listener = object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) = opened.countDown()
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) = pipe.feed(bytes.toByteArray())
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    pipe.eof()
+                    webSocket.close(1000, null)
+                }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = pipe.eof()
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    failure = if (response != null) IOException("relay answered HTTP ${response.code}") else t
+                    pipe.eof()
+                    opened.countDown()
+                }
+            }
+            fun stop() {
+                runCatching { pipe.close() }
+                runCatching { reference.get()?.close(1000, null) }
+                client.dispatcher.executorService.shutdown()
+                client.connectionPool.evictAll()
+            }
+            try {
+                val path = "/" + (server.relayLocation ?: "")
+                reference.set(client.newWebSocket(Request.Builder().url("https://$relayHost$path").build(), listener))
+                if (!opened.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IOException("cannot reach the relay")
+                failure?.let { throw IOException("cannot reach the relay: ${it.message}") }
+                pipe.connect(timeoutMs)
+            } catch (e: Exception) {
+                stop()
+                throw e
+            }
+            return RelayConnection(pipe.input, pipe.output, ::stop)
+        }
+    }
+}

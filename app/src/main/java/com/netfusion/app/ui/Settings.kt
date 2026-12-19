@@ -3,6 +3,7 @@ package com.netfusion.app.ui
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -17,6 +18,7 @@ fun SettingsScreen(engine: Engine) {
     val context = LocalContext.current
     var host by remember { mutableStateOf(engine.host) }
     var bond by remember { mutableStateOf(engine.store.bondCellular) }
+    var tcp by remember { mutableStateOf(engine.store.tcp) }
     var confirm by remember { mutableStateOf(false) }
     val valid = Regex("[A-Za-z0-9.:-]{3,100}").matches(host.trim())
 
@@ -82,7 +84,7 @@ fun SettingsScreen(engine: Engine) {
                 Title(tr("Diagnostics", "عیب‌یابی"))
                 Note(tr("Shares app, device and connection types. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
                 OutlinedButton(onClick = {
-                    val report = "NetFusion 0.4.3\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                    val report = "NetFusion 0.5.0\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}\nVPN: ${engine.vpn}\n" +
                         engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" }
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
@@ -96,6 +98,10 @@ fun SettingsScreen(engine: Engine) {
                 Row {
                     Column(Modifier.weight(1f)) { Note(tr("Use mobile data together with Wi-Fi when connected", "هنگام اتصال، دیتا را همراه وای‌فای استفاده کن")) }
                     Switch(checked = bond, onCheckedChange = { bond = it; engine.store.bondCellular = it })
+                }
+                Row(Modifier.clickable { tcp = !tcp; engine.store.tcp = tcp }) {
+                    Column(Modifier.weight(1f)) { Note(tr("Use TCP instead of UDP (for networks that block UDP; a little slower)", "استفاده از TCP به جای UDP (برای شبکه‌هایی که UDP را می‌بندند؛ کمی کندتر)")) }
+                    Switch(checked = tcp, onCheckedChange = { tcp = it; engine.store.tcp = it })
                 }
                 Note(tr("Applies the next time you connect.", "از اتصال بعدی اعمال می‌شود."))
             }
@@ -111,7 +117,7 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title("NetFusion 0.4.3 Beta")
+                Title("NetFusion 0.5.0 Beta")
                 Note("One Connection. Multiple Paths. Better Internet.")
             }
         }

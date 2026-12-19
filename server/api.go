@@ -125,6 +125,28 @@ func (a *API) handler() http.Handler {
 			f(w, r, body)
 		})
 	}
+	// TCP transport for networks that block UDP: after this request the connection
+	// carries length-prefixed tunnel packets (see tcpLink). No token is needed;
+	// every packet is authenticated with the session key from /api/session.
+	mux.HandleFunc("POST /tunnel", func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			fail(w, 500, "streaming is not supported on this connection")
+			return
+		}
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		_ = conn.SetDeadline(time.Time{})
+		_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+		if rw.Flush() != nil {
+			_ = conn.Close()
+			return
+		}
+		a.tunnel.serveStream(conn, rw.Reader)
+	})
+
 	ip := func(r *http.Request) string {
 		h, _, _ := net.SplitHostPort(r.RemoteAddr)
 		return h

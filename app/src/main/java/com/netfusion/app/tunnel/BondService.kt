@@ -20,9 +20,11 @@ import com.netfusion.app.net.PathInfo
 import com.netfusion.app.net.PathMonitor
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -30,6 +32,9 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.*
 
 enum class Phase { OFF, CONNECTING, ON, RECONNECTING }
+
+/** How tunnel packets travel: UDP datagrams, a TCP stream, or a TCP stream through the Cloudflare relay. */
+enum class Transport { UDP, TCP, RELAY }
 
 data class LinkStat(val type: String, val rttMs: Double, val alive: Boolean, val sent: Long, val received: Long)
 
@@ -51,11 +56,13 @@ class BondService : VpnService() {
     private var monitor: PathMonitor? = null
     @Volatile private var networks: List<PathInfo> = emptyList()
 
-    private class Link(val id: Int, val info: PathInfo, val socket: DatagramSocket) : PathLoad() {
+    private class Link(val id: Int, val info: PathInfo, val channel: Channel) : PathLoad() {
         @Volatile var received = 0L
     }
 
-    private inner class Session(val box: Box, val tun: ParcelFileDescriptor, val server: InetSocketAddress) {
+    private inner class Session(
+        val box: Box, val tun: ParcelFileDescriptor, val server: InetSocketAddress, val code: ServerCode, val transport: Transport
+    ) {
         val links = ConcurrentHashMap<String, Link>()
         val counter = AtomicLong()
         private var sequence = 0L
@@ -79,13 +86,12 @@ class BondService : VpnService() {
         private fun transmit(link: Link, type: Int, plain: ByteArray) {
             val packet = box.seal(DIR_CLIENT, type, counter.incrementAndGet(), plain)
             link.sent += packet.size
-            runCatching { link.socket.send(DatagramPacket(packet, packet.size)) }
+            link.channel.send(packet)
         }
 
-        @Synchronized fun sync(current: List<PathInfo>) {
-            val ids = current.map { it.id }.toSet()
-            links.keys.filter { it !in ids }.forEach { links.remove(it)?.socket?.close() }
-            current.filter { !links.containsKey(it.id) }.forEach { info ->
+        /** Opens one link on [info]'s network using the chosen transport. Blocking: call off the main thread. */
+        private fun open(info: PathInfo): Channel = when (transport) {
+            Transport.UDP -> {
                 val socket = DatagramSocket()
                 try {
                     check(protect(socket))
@@ -93,14 +99,57 @@ class BondService : VpnService() {
                     socket.connect(server)
                     socket.receiveBufferSize = 4 shl 20
                 } catch (e: Exception) {
-                    Log.w("NetFusion", "cannot use ${info.type} for the tunnel: $e")
                     socket.close()
+                    throw e
+                }
+                UdpChannel(socket)
+            }
+            Transport.TCP -> {
+                val raw = Socket()
+                try {
+                    raw.reuseAddress // creates the file descriptor
+                    check(protect(raw))
+                    info.network.bindSocket(raw)
+                    raw.tcpNoDelay = true
+                    raw.connect(InetSocketAddress(server.address, code.port), 8000)
+                    val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(PinnedTrust(code.fingerprint)), null) }
+                        .socketFactory.createSocket(raw, code.host, code.port, true) as SSLSocket
+                    ssl.soTimeout = 8000
+                    ssl.startHandshake()
+                    Http.openTunnel(ssl.inputStream, ssl.outputStream)
+                    ssl.soTimeout = 0
+                    StreamChannel(ssl.inputStream, ssl.outputStream) { runCatching { ssl.close() } }
+                } catch (e: Exception) {
+                    runCatching { raw.close() }
+                    throw e
+                }
+            }
+            Transport.RELAY -> {
+                val connection = RelayConnection.open(code, info.network, { protect(it) })
+                try {
+                    Http.openTunnel(connection.input, connection.output)
+                } catch (e: Exception) {
+                    connection.close()
+                    throw e
+                }
+                StreamChannel(connection.input, connection.output) { connection.close() }
+            }
+        }
+
+        @Synchronized fun sync(current: List<PathInfo>) {
+            val ids = current.map { it.id }.toSet()
+            links.keys.filter { it !in ids }.forEach { links.remove(it)?.channel?.close() }
+            current.filter { !links.containsKey(it.id) }.forEach { info ->
+                val channel = try {
+                    open(info)
+                } catch (e: Exception) {
+                    Log.w("NetFusion", "cannot use ${info.type} for the tunnel ($transport): $e")
                     return@forEach
                 }
-                Log.i("NetFusion", "path ${info.type} bound, server $server")
+                Log.i("NetFusion", "path ${info.type} bound ($transport), server $server")
                 val used = links.values.map { it.id }.toSet()
                 val id = (1..250).first { it !in used }
-                val link = Link(id, info, socket)
+                val link = Link(id, info, channel)
                 links[info.id] = link
                 thread(name = "nf-rx-$id") { receive(link) }
             }
@@ -109,15 +158,14 @@ class BondService : VpnService() {
 
         private fun receive(link: Link) {
             val buffer = ByteArray(2048)
-            val datagram = DatagramPacket(buffer, buffer.size)
-            while (!closed && !link.socket.isClosed) {
+            while (!closed && !link.channel.closed) {
                 try {
-                    datagram.length = buffer.size
-                    link.socket.receive(datagram)
-                    val (type, number, plain) = box.open(DIR_SERVER, buffer, datagram.length) ?: continue
+                    val length = link.channel.read(buffer)
+                    if (length < 0) break
+                    val (type, number, plain) = box.open(DIR_SERVER, buffer, length) ?: continue
                     if (!synchronized(replay) { replay.accept(number) }) continue
                     val now = SystemClock.elapsedRealtime()
-                    link.received += datagram.length
+                    link.received += length
                     link.lastSeen = now
                     if (type == TYPE_PONG && plain.size >= 17) {
                         val b = ByteBuffer.wrap(plain, 1, 16)
@@ -130,8 +178,16 @@ class BondService : VpnService() {
                         if (synchronized(dataSeen) { dataSeen.accept(seq) }) reorder.push(seq, plain.copyOfRange(5, plain.size), now)
                     }
                 } catch (e: Exception) {
-                    if (link.socket.isClosed) break
+                    if (link.channel.closed) break
                     Thread.sleep(50) // e.g. ICMP unreachable while a network changes
+                }
+            }
+            // A link that died by itself (TCP closed, relay dropped) is rebuilt shortly.
+            if (!closed && links.remove(link.info.id, link)) {
+                link.channel.close()
+                scope.launch(Dispatchers.IO) {
+                    delay(2000)
+                    if (!closed) sync(networks)
                 }
             }
         }
@@ -172,7 +228,7 @@ class BondService : VpnService() {
 
         fun close() {
             closed = true
-            links.values.forEach { it.socket.close() }
+            links.values.forEach { it.channel.close() }
             links.clear()
             runCatching { tun.close() }
         }
@@ -235,6 +291,11 @@ class BondService : VpnService() {
             ?: networks.firstOrNull { it.validated } ?: networks.firstOrNull()
             ?: throw java.io.IOException("no internet connection")
         val reply = Api(server, account.token, network.network).call("/api/session", org.json.JSONObject())
+        val transport = when {
+            server.relayHost != null -> Transport.RELAY
+            Store(this).tcp -> Transport.TCP
+            else -> Transport.UDP
+        }
         val address = withContext(Dispatchers.IO) {
             InetSocketAddress(network.network.getByName(server.host), reply.getInt("port"))
         }
@@ -250,14 +311,18 @@ class BondService : VpnService() {
         val key = Base64.decode(reply.getString("key"), Base64.DEFAULT)
         val id = java.lang.Long.parseUnsignedLong(reply.getString("session"), 16)
         session?.close()
-        val s = Session(Box(key, id), tun, address)
+        val s = Session(Box(key, id), tun, address, server, transport)
         session = s
         withContext(Dispatchers.IO) { s.sync(networks) }
-        Log.i("NetFusion", "session up, ${s.links.size} link(s), server $address")
+        Log.i("NetFusion", "session up ($transport), ${s.links.size} link(s), server $address")
         s.start()
         val deadline = SystemClock.elapsedRealtime() + 8000
         while (s.lastPong == 0L && SystemClock.elapsedRealtime() < deadline) delay(100)
-        if (s.lastPong == 0L) throw java.io.IOException("server UDP port is not reachable")
+        if (s.lastPong == 0L) throw java.io.IOException(when (transport) {
+            Transport.UDP -> "server UDP port is not reachable (try \"Use TCP\" in Settings)"
+            Transport.TCP -> "server TCP tunnel is not reachable"
+            Transport.RELAY -> "the relay did not reach the server"
+        })
         Tunnel.phase = Phase.ON
         Tunnel.error = null
     }

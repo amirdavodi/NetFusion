@@ -166,6 +166,27 @@ tap("Dashboard")
 tap("power", 5)
 if not wait_for("Tap to connect", 20):
     fail("did not disconnect")
+# Same again over TCP (for networks that block UDP).
+tap("Settings")
+tap("Use TCP instead of UDP (for networks that block UDP; a little slower)", 2)
+tap("Dashboard")
+tap("power", 3)
+if not wait_for("NetFusion is ON", 60):
+    fail("TCP tunnel did not connect")
+tap("Connections")
+tap("Test through NetFusion", 30)
+paths = server("/api/admin/overview", boss)["sessions"][0]["paths"]
+up, down = sum(p["up"] for p in paths), sum(p["down"] for p in paths)
+print("tcp paths", paths)
+if down < 2_000_000 or up < 500_000:
+    fail("traffic did not cross the TCP tunnel: up=%d down=%d" % (up, down))
+if "tcp link authenticated" not in open("/tmp/nfserver.log").read():
+    fail("the server never saw a TCP link")
+print("TCP TUNNEL CARRIED up=%d down=%d" % (up, down))
+tap("Dashboard")
+tap("power", 5)
+if not wait_for("Tap to connect", 20):
+    fail("did not disconnect after the TCP test")
 for tab in ["Modes", "Statistics", "Settings"]:
     tap(tab)
     show(tab)

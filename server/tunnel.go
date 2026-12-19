@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/cipher"
 	"encoding/binary"
 	"errors"
@@ -13,7 +14,16 @@ import (
 	"time"
 )
 
+// tcpLink carries tunnel packets over one TCP stream instead of UDP datagrams.
+// Frames are a 2-byte big-endian length followed by the same sealed packet UDP uses.
+type tcpLink struct {
+	conn net.Conn
+	out  chan []byte
+	dead chan struct{}
+}
+
 type session struct {
+	tcp   map[byte]*tcpLink
 	id    uint64
 	user  string
 	key   []byte
@@ -70,6 +80,7 @@ func (t *Tunnel) newSession(user string) (*session, error) {
 	s := &session{
 		id: binary.BigEndian.Uint64(randomBytes(8)), user: user, key: randomBytes(32), ip: ip,
 		paths: map[byte]*pathState{}, addrs: map[byte]netip.AddrPort{}, recv: map[byte]uint64{}, last: time.Now(), since: time.Now(),
+		tcp: map[byte]*tcpLink{},
 	}
 	aead, err := newAEAD(s.key)
 	if err != nil {
@@ -115,13 +126,21 @@ func (t *Tunnel) send(s *session, p *pathState, typ byte, plain []byte) {
 	s.out++
 	pkt := seal(s.aead, dirServer, typ, s.id, s.out, plain)
 	p.sent += uint64(len(pkt))
+	if l := s.tcp[p.id]; l != nil {
+		select {
+		case l.out <- pkt:
+		default: // the stream is congested: drop, as a congested network would
+		}
+		return
+	}
 	_, _ = t.conn.WriteToUDPAddrPort(pkt, s.addrs[p.id])
 }
 
-// receive handles one datagram from a client.
-func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
+// receive handles one packet from a client, from UDP (link == nil) or from a TCP stream.
+// It reports whether the packet belonged to a live session and authenticated.
+func (t *Tunnel) receive(pkt []byte, from netip.AddrPort, link *tcpLink) bool {
 	if len(pkt) < headerLen {
-		return
+		return false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -129,12 +148,12 @@ func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
 	s := t.byID[binary.BigEndian.Uint64(pkt[1:])]
 	if s == nil {
 		t.unknown++
-		return
+		return false
 	}
 	typ, counter, plain, err := open(s.aead, dirClient, pkt)
 	if err != nil || !s.in.accept(counter) || len(plain) < 1 {
 		t.badAuth++
-		return
+		return false
 	}
 	now := time.Now()
 	s.last = now
@@ -142,20 +161,25 @@ func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
 	p := s.paths[id]
 	if p == nil {
 		if len(s.paths) >= 8 {
-			return
+			return true
 		}
 		p = &pathState{id: id, weight: 1, active: true}
 		s.paths[id] = p
 	}
 	p.lastSeen = now
-	s.addrs[id] = from
+	if link == nil {
+		s.addrs[id] = from
+		delete(s.tcp, id)
+	} else {
+		s.tcp[id] = link
+	}
 	s.recv[id] += uint64(len(pkt))
 
 	switch typ {
 	case typePing:
 		t.pings++
 		if len(plain) < 21 {
-			return
+			return true
 		}
 		s.mode = plain[1]
 		p.active = plain[2] == 1
@@ -167,20 +191,21 @@ func (t *Tunnel) receive(pkt []byte, from netip.AddrPort) {
 		t.send(s, p, typePong, pong)
 	case typeData:
 		if len(plain) < 25 {
-			return
+			return true
 		}
 		seq := binary.BigEndian.Uint32(plain[1:])
 		ip := plain[5:]
 		// IPv4 only, from the assigned address, never to another client.
 		if ip[0]>>4 != 4 || netip.AddrFrom4([4]byte(ip[12:16])) != s.ip || (ip[16] == 10 && ip[17] == 66) {
-			return
+			return true
 		}
 		if !s.data.accept(uint64(seq)) {
-			return
+			return true
 		}
 		s.bytes += int64(len(ip))
 		s.order.push(seq, ip, now)
 	}
+	return true
 }
 
 // forward sends a packet read from the TUN device to its client.
@@ -287,6 +312,68 @@ func (t *Tunnel) run() {
 		if err != nil {
 			log.Fatal("udp: ", err)
 		}
-		t.receive(append([]byte(nil), buf[:n]...), from)
+		t.receive(append([]byte(nil), buf[:n]...), from, nil)
+	}
+}
+
+// serveStream runs one TCP tunnel connection until it closes. The first frame must
+// authenticate within five seconds, so unauthenticated connections cannot pile up.
+func (t *Tunnel) serveStream(conn net.Conn, in *bufio.Reader) {
+	link := &tcpLink{conn: conn, out: make(chan []byte, 512), dead: make(chan struct{})}
+	defer func() {
+		close(link.dead)
+		_ = conn.Close()
+		t.mu.Lock()
+		for _, s := range t.byID {
+			for id, l := range s.tcp {
+				if l == link {
+					delete(s.tcp, id)
+				}
+			}
+		}
+		t.mu.Unlock()
+	}()
+	go func() {
+		for {
+			select {
+			case p := <-link.out:
+				frame := make([]byte, 2+len(p))
+				binary.BigEndian.PutUint16(frame, uint16(len(p)))
+				copy(frame[2:], p)
+				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				if _, err := conn.Write(frame); err != nil {
+					_ = conn.Close()
+					return
+				}
+			case <-link.dead:
+				return
+			}
+		}
+	}()
+	var head [2]byte
+	buf := make([]byte, 2048)
+	for first := true; ; first = false {
+		wait := 90 * time.Second
+		if first {
+			wait = 5 * time.Second
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(wait))
+		if _, err := io.ReadFull(in, head[:]); err != nil {
+			return
+		}
+		n := int(binary.BigEndian.Uint16(head[:]))
+		if n < headerLen || n > len(buf) {
+			return
+		}
+		if _, err := io.ReadFull(in, buf[:n]); err != nil {
+			return
+		}
+		ok := t.receive(append([]byte(nil), buf[:n]...), netip.AddrPort{}, link)
+		if first {
+			if !ok {
+				return
+			}
+			log.Printf("tcp link authenticated from %s", conn.RemoteAddr())
+		}
 	}
 }

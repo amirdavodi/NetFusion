@@ -3,24 +3,31 @@ package com.netfusion.app.tunnel
 import android.content.Context
 import android.net.Network
 import java.net.URL
-import java.security.MessageDigest
-import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** "host:port#sha256-of-certificate", printed by the server installer. */
-data class ServerCode(val host: String, val port: Int, val fingerprint: String) {
+/**
+ * "host:port#sha256-of-certificate", printed by the server installer.
+ * An optional "@relay.host/location" suffix routes everything through the Cloudflare relay Worker.
+ */
+data class ServerCode(
+    val host: String, val port: Int, val fingerprint: String,
+    val relayHost: String? = null, val relayLocation: String? = null
+) {
     companion object {
+        private val pattern = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})(?:@([A-Za-z0-9.-]+)(?:/([A-Za-z0-9_-]{1,32}))?)?$""")
+
         fun parse(text: String): ServerCode? {
-            val m = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})$""").find(text.trim()) ?: return null
+            val m = pattern.find(text.trim()) ?: return null
             val port = m.groupValues[2].toInt()
             if (port !in 1..65535) return null
-            return ServerCode(m.groupValues[1], port, m.groupValues[3].lowercase())
+            return ServerCode(
+                m.groupValues[1], port, m.groupValues[3].lowercase(),
+                m.groupValues[4].ifEmpty { null }, m.groupValues[5].ifEmpty { null }
+            )
         }
     }
 }
@@ -40,21 +47,31 @@ class Account(context: Context) {
 
 /** HTTPS client that trusts exactly one certificate: the one named in the server code. */
 class Api(private val server: ServerCode, private val token: String, private val network: Network? = null) {
-    private val trust = object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
-            throw CertificateException("not used")
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            val got = MessageDigest.getInstance("SHA-256").digest(chain[0].encoded).joinToString("") { "%02x".format(it) }
-            if (got != server.fingerprint) throw CertificateException("server certificate does not match the server code")
+    suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+        val (status, text) = if (server.relayHost != null) viaRelay(path, body) else direct(path, body)
+        if (status >= 400) {
+            throw ApiError(status, runCatching { JSONObject(text).getString("error") }.getOrDefault("error $status"))
         }
-        override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        JSONObject(text)
     }
 
-    suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    private fun viaRelay(path: String, body: JSONObject?): Pair<Int, String> {
+        val connection = RelayConnection.open(server, network)
+        try {
+            return Http.call(
+                connection.input, connection.output, server.host, if (body != null) "POST" else "GET", path, token,
+                body?.toString()?.toByteArray()
+            )
+        } finally {
+            connection.close()
+        }
+    }
+
+    private fun direct(path: String, body: JSONObject?): Pair<Int, String> {
         val url = URL("https", server.host, server.port, path)
         val c = (network?.openConnection(url) ?: url.openConnection()) as HttpsURLConnection
         try {
-            c.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
+            c.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(PinnedTrust(server.fingerprint)), null) }.socketFactory
             // The certificate is pinned above, so its host name is not meaningful.
             c.setHostnameVerifier { _, _ -> true }
             c.connectTimeout = 8000
@@ -67,11 +84,7 @@ class Api(private val server: ServerCode, private val token: String, private val
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
             val status = c.responseCode
-            val text = (if (status < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
-            if (status >= 400) {
-                throw ApiError(status, runCatching { JSONObject(text).getString("error") }.getOrDefault("error $status"))
-            }
-            JSONObject(text)
+            return status to (if (status < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
         } finally {
             c.disconnect()
         }
