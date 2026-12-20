@@ -125,6 +125,10 @@ fun AccountScreen(close: () -> Unit) {
     var showLogs by remember { mutableStateOf(false) }
     var logs by remember { mutableStateOf("") }
 
+    fun savedIp(server: ServerCode): String? = server.relayHost?.let { host ->
+        com.netfusion.app.tunnel.Routes.defaultType(context)?.let { com.netfusion.app.data.Store(context).relayIp(host, it) }
+    }
+
     fun request(action: suspend (Api) -> Unit) {
         val server = ServerCode.parse(code) ?: run { message = if (persian) "کد سرور معتبر نیست. باید به شکل host:port#fingerprint باشد." else "That server code is not valid. It looks like host:port#fingerprint."; return }
         account.code = code.trim()
@@ -132,8 +136,8 @@ fun AccountScreen(close: () -> Unit) {
         message = null
         scope.launch {
             try {
-                action(Api(server, account.token))
-                val api = Api(server, account.token)
+                action(Api(server, account.token, null, savedIp(server)))
+                val api = Api(server, account.token, null, savedIp(server))
                 shop = api.call("/api/plans")
                 if (account.token.isNotEmpty()) {
                     me = api.call("/api/me")
@@ -167,7 +171,7 @@ fun AccountScreen(close: () -> Unit) {
         if (!isAdmin || server == null) return@LaunchedEffect
         while (true) {
             try {
-                val api = Api(server, account.token)
+                val api = Api(server, account.token, null, savedIp(server))
                 status = api.call("/api/admin/status")
                 overview = api.call("/api/admin/overview")
                 if (showLogs) logs = api.call("/api/admin/logs").optString("text")

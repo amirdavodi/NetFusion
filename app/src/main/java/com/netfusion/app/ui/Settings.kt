@@ -84,7 +84,7 @@ fun SettingsScreen(engine: Engine) {
                 Title(tr("Diagnostics", "عیب‌یابی"))
                 Note(tr("Shares app, device, connection types and recent tunnel events. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
                 OutlinedButton(onClick = {
-                    val report = "NetFusion 0.5.2\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                    val report = "NetFusion 0.5.3\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}\nVPN: ${engine.vpn}\n" +
                         engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" } +
                         "\n\nEvents:\n" + com.netfusion.app.tunnel.Journal.text()
@@ -107,6 +107,7 @@ fun SettingsScreen(engine: Engine) {
                 Note(tr("Applies the next time you connect.", "از اتصال بعدی اعمال می‌شود."))
             }
         }
+        item { RouteCard(engine) }
         item {
             Card {
                 Title(tr("Terms of use (beta)", "شرایط استفاده (بتا)"))
@@ -118,7 +119,7 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title("NetFusion 0.5.2 Beta")
+                Title("NetFusion 0.5.3 Beta")
                 Note("One Connection. Multiple Paths. Better Internet.")
             }
         }

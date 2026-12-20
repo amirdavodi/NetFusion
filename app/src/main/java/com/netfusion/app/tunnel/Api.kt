@@ -46,7 +46,10 @@ class Account(context: Context) {
 }
 
 /** HTTPS client that trusts exactly one certificate: the one named in the server code. */
-class Api(private val server: ServerCode, private val token: String, private val network: Network? = null) {
+class Api(
+    private val server: ServerCode, private val token: String, private val network: Network? = null,
+    private val relayIp: String? = null
+) {
     suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val (status, text) = if (server.relayHost != null) viaRelay(path, body) else direct(path, body)
         if (status >= 400) {
@@ -56,7 +59,7 @@ class Api(private val server: ServerCode, private val token: String, private val
     }
 
     private fun viaRelay(path: String, body: JSONObject?): Pair<Int, String> {
-        val connection = RelayConnection.open(server, network)
+        val connection = RelayConnection.open(server, network, ip = relayIp)
         try {
             return Http.call(
                 connection.input, connection.output, server.host, if (body != null) "POST" else "GET", path, token,

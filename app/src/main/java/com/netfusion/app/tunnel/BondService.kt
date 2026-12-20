@@ -125,7 +125,7 @@ class BondService : VpnService() {
                 }
             }
             Transport.RELAY -> {
-                val connection = RelayConnection.open(code, info.network, { protect(it) })
+                val connection = RelayConnection.open(code, info.network, { protect(it) }, ip = store.relayIp(code.relayHost.orEmpty(), info.type))
                 try {
                     Http.openTunnel(connection.input, connection.output)
                 } catch (e: Exception) {
@@ -301,7 +301,7 @@ class BondService : VpnService() {
         val network = networks.firstOrNull { it.isDefault && it.validated }
             ?: networks.firstOrNull { it.validated } ?: networks.firstOrNull()
             ?: throw java.io.IOException("no internet connection")
-        val reply = Api(server, account.token, network.network).call("/api/session", org.json.JSONObject())
+        val reply = Api(server, account.token, network.network, server.relayHost?.let { Store(this).relayIp(it, network.type) }).call("/api/session", org.json.JSONObject())
         val transport = when {
             server.relayHost != null -> Transport.RELAY
             Store(this).tcp -> Transport.TCP

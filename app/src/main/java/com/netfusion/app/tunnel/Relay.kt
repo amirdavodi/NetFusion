@@ -37,6 +37,31 @@ private class ProtectedFactory(private val base: SocketFactory, private val prot
     override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int) = base.createSocket(host, port, local, localPort).guard()
 }
 
+/** 10.0.2.2 is the emulator's alias for the host computer; CI tests use a cleartext relay there. */
+internal fun relayUrl(relayHost: String, path: String) =
+    (if (relayHost.startsWith("10.0.2.2")) "http" else "https") + "://$relayHost$path"
+
+/**
+ * An OkHttp client for the relay. With [ip] set it connects to that address instead of resolving the host name
+ * (the TLS name and the Host header stay the relay's), which is how a working Cloudflare address is chosen.
+ */
+internal fun relayClient(network: Network?, protect: (Socket) -> Unit, ip: String?, timeoutMs: Long, pingSeconds: Long): OkHttpClient {
+    val base = network?.socketFactory ?: SocketFactory.getDefault()
+    return OkHttpClient.Builder()
+        .socketFactory(ProtectedFactory(base, protect))
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = when {
+                ip != null -> listOf(InetAddress.getByName(ip)) // a literal address: no lookup happens
+                network != null -> network.getAllByName(hostname).toList()
+                else -> Dns.SYSTEM.lookup(hostname)
+            }
+        })
+        .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(pingSeconds, TimeUnit.SECONDS)
+        .build()
+}
+
 /**
  * A byte stream to the bonding server through the Cloudflare relay Worker:
  * app --WebSocket (wss)--> Worker --TCP--> server. TLS runs end to end with the server's pinned
@@ -50,19 +75,10 @@ class RelayConnection private constructor(
     companion object {
         /** [network] and [protect] are optional: without them the default route is used (account screen). */
         fun open(
-            server: ServerCode, network: Network?, protect: (Socket) -> Unit = {}, timeoutMs: Long = 12_000
+            server: ServerCode, network: Network?, protect: (Socket) -> Unit = {}, timeoutMs: Long = 12_000, ip: String? = null
         ): RelayConnection {
             val relayHost = server.relayHost ?: throw IOException("the server code has no relay")
-            val base = network?.socketFactory ?: SocketFactory.getDefault()
-            val client = OkHttpClient.Builder()
-                .socketFactory(ProtectedFactory(base, protect))
-                .dns(object : Dns {
-                    override fun lookup(hostname: String) = network?.getAllByName(hostname)?.toList() ?: Dns.SYSTEM.lookup(hostname)
-                })
-                .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .pingInterval(20, TimeUnit.SECONDS)
-                .build()
+            val client = relayClient(network, protect, ip, timeoutMs, 20)
             val reference = AtomicReference<WebSocket>()
             val opened = CountDownLatch(1)
             val received = AtomicLong()
@@ -105,9 +121,7 @@ class RelayConnection private constructor(
             }
             try {
                 val path = "/" + (server.relayLocation ?: "")
-                // 10.0.2.2 is the emulator's alias for the host computer; CI tests use a cleartext relay there.
-                val scheme = if (relayHost.startsWith("10.0.2.2")) "http" else "https"
-                reference.set(client.newWebSocket(Request.Builder().url("$scheme://$relayHost$path").build(), listener))
+                reference.set(client.newWebSocket(Request.Builder().url(relayUrl(relayHost, path)).build(), listener))
                 if (!opened.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IOException("cannot reach the relay")
                 failure?.let { throw IOException("cannot reach the relay: ${it.message}") }
                 try {

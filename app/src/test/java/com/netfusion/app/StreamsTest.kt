@@ -140,3 +140,40 @@ class StreamsTest {
         assertNull(ServerCode.parse("1.2.3.4:443#short@x/y"))
     }
 }
+
+class RoutesTest {
+    @org.junit.Test
+    fun candidatesStayInsideCloudflareRanges() {
+        val list = Routes.candidates("netfusion-relay.example.workers.dev", listOf("104.18.2.3"), java.util.Random(1))
+        org.junit.Assert.assertNull(list.first()) // ordinary DNS is always tried first
+        val addresses = list.drop(1).filterNotNull()
+        org.junit.Assert.assertEquals(addresses.size, addresses.toSet().size)
+        org.junit.Assert.assertTrue(addresses.size >= Routes.ranges.size * 5)
+        org.junit.Assert.assertTrue(addresses.all { Routes.inRanges(it) })
+        org.junit.Assert.assertTrue(addresses.none { it.endsWith(".0") || it.endsWith(".255") })
+        org.junit.Assert.assertTrue("104.18.2.3" in addresses)
+    }
+
+    @org.junit.Test
+    fun otherRelaysAreOnlyTestedWithOrdinaryDns() {
+        org.junit.Assert.assertEquals(listOf<String?>(null), Routes.candidates("10.0.2.2:9000", emptyList(), java.util.Random(1)))
+        org.junit.Assert.assertEquals(listOf<String?>(null), Routes.candidates("relay.example.com", emptyList(), java.util.Random(1)))
+    }
+
+    @org.junit.Test
+    fun rangeCheckRejectsOutsiders() {
+        org.junit.Assert.assertTrue(Routes.inRanges("172.67.10.20"))
+        org.junit.Assert.assertFalse(Routes.inRanges("8.8.8.8"))
+        org.junit.Assert.assertFalse(Routes.inRanges("not an ip"))
+    }
+
+    @org.junit.Test
+    fun bestPicksTheFastestRouteThatCarriedEverything() {
+        val results = listOf(
+            RouteResult("1.1.1.1", 10, 30, 0, null), RouteResult("2.2.2.2", 30, 30, 400, null),
+            RouteResult("3.3.3.3", 30, 30, 150, null), RouteResult("4.4.4.4", 0, 30, 0, "timeout")
+        )
+        org.junit.Assert.assertEquals("3.3.3.3", RouteProbe.best(results)?.ip)
+        org.junit.Assert.assertNull(RouteProbe.best(results.filter { !it.ok }))
+    }
+}

@@ -39,6 +39,13 @@ class Store(context: Context) {
         get() = p.getBoolean("tcp", false)
         set(v) = p.edit().putBoolean("tcp", v).apply()
 
+    /** The Cloudflare IP the route test found to work for [type] ("Wi-Fi", "Cellular"); null = ordinary DNS. */
+    fun relayIp(relayHost: String, type: String): String? = p.getString("rip.$relayHost.$type", null)
+
+    fun setRelayIp(relayHost: String, type: String, ip: String?) {
+        p.edit().apply { if (ip == null) remove("rip.$relayHost.$type") else putString("rip.$relayHost.$type", ip) }.apply()
+    }
+
     var bondCellular: Boolean
         get() = p.getBoolean("bondCellular", true)
         set(v) = p.edit().putBoolean("bondCellular", v).apply()

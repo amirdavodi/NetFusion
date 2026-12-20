@@ -61,6 +61,16 @@ def wait_for_prefix(prefix, seconds):
         time.sleep(2)
     return False
 
+def wait_contains(part, seconds):
+    """Waits for text that contains [part], nudging the list so lines below the fold get a chance to show."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if any(part in (n.get("text") or "") for n in dump(False)):
+            return True
+        adb("shell", "input", "swipe", "500", "1100", "500", "800", "300")
+        time.sleep(2)
+    return False
+
 def center(n):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
     return str((x1 + x2) // 2), str((y1 + y2) // 2)
@@ -218,6 +228,12 @@ tap("Dashboard")
 tap("power", 5)
 if not wait_for("Tap to connect", 20):
     fail("did not disconnect after the relay test")
+# The route test measures uploads to the relay (here the stand-in relay reached by ordinary DNS).
+tap("Settings")
+tap("Find the best Cloudflare route", 25)
+if not wait_contains("tested routes passed", 60):
+    fail("the Cloudflare route test did not finish")
+show("route test")
 for tab in ["Modes", "Statistics", "Settings"]:
     tap(tab)
     show(tab)

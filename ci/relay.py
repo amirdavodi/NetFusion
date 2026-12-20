@@ -48,6 +48,20 @@ async def handle(reader, writer):
         path = lines[0].split(" ")[1]
         headers = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip() for l in lines[1:] if ":" in l}
         accept = base64.b64encode(hashlib.sha1(headers["sec-websocket-key"].encode() + GUID).digest()).decode()
+        if path == "/wsecho":
+            writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          "Sec-WebSocket-Accept: %s\r\n\r\n" % accept).encode())
+            await writer.drain()
+            n = 0
+            while True:  # like the Worker: count messages, acknowledge every fifth
+                opcode, data = await read_frame(reader)
+                if opcode == 8:
+                    return
+                if opcode in (0, 1, 2):
+                    n += 1
+                    if n % 5 == 0:
+                        writer.write(frame(1, ('{"n":%d}' % n).encode()))
+                        await writer.drain()
         if path != "/sg":
             writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
             await writer.drain()

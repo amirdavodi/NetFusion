@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.3
+- Settings: "Find the best Cloudflare route". Some networks (found on a real phone, Wi-Fi and mobile data) drop uploads to parts of Cloudflare; the app tests a spread of Cloudflare addresses with real upload traffic to the relay Worker (/wsecho), keeps the best one per network type and uses it for sign-in and the tunnel. Results are measured, never assumed.
+- relay/worker.js: /wsecho (upload test) and /httpecho routes; lighter relay loop
 ## 0.5.2
 - Diagnosing relay tunnels that stop sending after ~2 s: the diagnostics report now lists recent tunnel events (no traffic, no credentials); discarded relay connections are cancelled instead of lingering; a stalled TLS write now fails instead of spinning
 - Diagnostics report shows how many bytes the relay WebSocket has queued but not yet sent (uplink stall check)
