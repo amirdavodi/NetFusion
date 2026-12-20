@@ -43,7 +43,7 @@ private class ProtectedFactory(private val base: SocketFactory, private val prot
  * certificate, so the relay carries ciphertext only.
  */
 class RelayConnection private constructor(
-    val input: InputStream, val output: OutputStream, val pipe: TlsPipe, private val shutdown: () -> Unit
+    val input: InputStream, val output: OutputStream, val pipe: TlsPipe, val queued: () -> Long, private val shutdown: () -> Unit
 ) : Closeable {
     override fun close() = shutdown()
 
@@ -120,7 +120,7 @@ class RelayConnection private constructor(
                 stop()
                 throw e
             }
-            return RelayConnection(pipe.input, pipe.output, pipe, ::stop)
+            return RelayConnection(pipe.input, pipe.output, pipe, { reference.get()?.queueSize() ?: -1L }, ::stop)
         }
     }
 }

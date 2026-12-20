@@ -132,7 +132,7 @@ class BondService : VpnService() {
                     connection.close()
                     throw e
                 }
-                StreamChannel(connection.input, connection.output, "relay link", connection.pipe::describe) { connection.close() }
+                StreamChannel(connection.input, connection.output, "relay link", { "${connection.pipe.describe()} wsUnsentBytes=${connection.queued()}" }) { connection.close() }
             }
         }
 
