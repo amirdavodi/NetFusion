@@ -43,36 +43,44 @@ export default {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("NetFusion relay is running.\n", { status: 200 });
     }
-    const target = origins[path.replace(/^\/+/, "")];
-    if (!target) return new Response("unknown location", { status: 404 });
-    const cut = target.lastIndexOf(":");
-    const hostname = target.slice(0, cut);
-    const port = Number(target.slice(cut + 1));
-
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
-    server.accept();
-
-    const socket = connect({ hostname, port });
-    const writer = socket.writable.getWriter();
-    let closed = false;
-    const shutdown = () => {
-      if (closed) return;
-      closed = true;
-      try { writer.close(); } catch (e) {}
-      try { socket.close(); } catch (e) {}
-      try { server.close(1000, "done"); } catch (e) {}
-    };
-    server.addEventListener("message", (event) => {
-      const data = event.data;
-      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
-      writer.write(bytes).catch(shutdown);
-    });
-    server.addEventListener("close", shutdown);
-    server.addEventListener("error", shutdown);
-    socket.readable
-      .pipeTo(new WritableStream({ write(chunk) { server.send(chunk); }, close: shutdown, abort: shutdown }))
-      .catch(shutdown);
-    return new Response(null, { status: 101, webSocket: client });
+    return relay(origins, path);
   },
 };
+
+// Binary WebSocket messages arrive as Blob by default in Workers; turn whatever arrives into bytes.
+async function toBytes(data) {
+  if (typeof data === "string") return new TextEncoder().encode(data);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return new Uint8Array(await data.arrayBuffer());
+}
+
+async function relay(origins, path) {
+  const target = origins[path.replace(/^\/+/, "")];
+  if (!target) return new Response("unknown location", { status: 404 });
+  const cut = target.lastIndexOf(":");
+  const pair = new WebSocketPair();
+  const [client, server] = Object.values(pair);
+  server.accept();
+  try { server.binaryType = "arraybuffer"; } catch (e) {}
+  const socket = connect({ hostname: target.slice(0, cut), port: Number(target.slice(cut + 1)) });
+  const writer = socket.writable.getWriter();
+  let closed = false;
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    try { writer.close(); } catch (e) {}
+    try { socket.close(); } catch (e) {}
+    try { server.close(1000, "done"); } catch (e) {}
+  };
+  let chain = Promise.resolve(); // keeps messages in order even when a Blob has to be read
+  server.addEventListener("message", (event) => {
+    chain = chain.then(async () => writer.write(await toBytes(event.data))).catch(shutdown);
+  });
+  server.addEventListener("close", shutdown);
+  server.addEventListener("error", shutdown);
+  socket.readable
+    .pipeTo(new WritableStream({ write(chunk) { server.send(chunk); }, close: shutdown, abort: shutdown }))
+    .catch(shutdown);
+  return new Response(null, { status: 101, webSocket: client });
+}
