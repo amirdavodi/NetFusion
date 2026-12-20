@@ -82,11 +82,12 @@ fun SettingsScreen(engine: Engine) {
         item {
             Card {
                 Title(tr("Diagnostics", "عیب‌یابی"))
-                Note(tr("Shares app, device and connection types. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
+                Note(tr("Shares app, device, connection types and recent tunnel events. IP addresses are not included.", "نسخه‌ی برنامه، دستگاه و نوع اتصال‌ها را به اشتراک می‌گذارد؛ بدون IP."))
                 OutlinedButton(onClick = {
-                    val report = "NetFusion 0.5.1\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+                    val report = "NetFusion 0.5.2\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}\nVPN: ${engine.vpn}\n" +
-                        engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" }
+                        engine.paths.joinToString("\n") { "${it.type} validated=${it.validated} metered=${it.metered}" } +
+                        "\n\nEvents:\n" + com.netfusion.app.tunnel.Journal.text()
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
                     context.startActivity(Intent.createChooser(send, null))
                 }) { Text(tr("Share report", "ارسال گزارش")) }
@@ -117,7 +118,7 @@ fun SettingsScreen(engine: Engine) {
         }
         item {
             Card {
-                Title("NetFusion 0.5.1 Beta")
+                Title("NetFusion 0.5.2 Beta")
                 Note("One Connection. Multiple Paths. Better Internet.")
             }
         }

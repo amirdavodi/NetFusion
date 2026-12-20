@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.2
+- Diagnosing relay tunnels that stop sending after ~2 s: the diagnostics report now lists recent tunnel events (no traffic, no credentials); discarded relay connections are cancelled instead of lingering; a stalled TLS write now fails instead of spinning
+- relay/worker.js logs per-session counters (messages, bytes, close reason) to Workers Logs
 ## 0.5.1
 - Relay: clearer errors, diagnostics endpoint /probe/<location> on the Worker, emulator test through a stand-in relay
 ## 0.5.0

@@ -118,7 +118,7 @@ class BondService : VpnService() {
                     ssl.startHandshake()
                     Http.openTunnel(ssl.inputStream, ssl.outputStream)
                     ssl.soTimeout = 0
-                    StreamChannel(ssl.inputStream, ssl.outputStream) { runCatching { ssl.close() } }
+                    StreamChannel(ssl.inputStream, ssl.outputStream, "tcp link") { runCatching { ssl.close() } }
                 } catch (e: Exception) {
                     runCatching { raw.close() }
                     throw e
@@ -132,7 +132,7 @@ class BondService : VpnService() {
                     connection.close()
                     throw e
                 }
-                StreamChannel(connection.input, connection.output) { connection.close() }
+                StreamChannel(connection.input, connection.output, "relay link", connection.pipe::describe) { connection.close() }
             }
         }
 
@@ -144,6 +144,7 @@ class BondService : VpnService() {
                     open(info)
                 } catch (e: Exception) {
                     Log.w("NetFusion", "cannot use ${info.type} for the tunnel ($transport): $e")
+                    Journal.add("cannot use ${info.type} for the tunnel ($transport): $e")
                     return@forEach
                 }
                 Log.i("NetFusion", "path ${info.type} bound ($transport), server $server")
@@ -184,6 +185,7 @@ class BondService : VpnService() {
             }
             // A link that died by itself (TCP closed, relay dropped) is rebuilt shortly.
             if (!closed && links.remove(link.info.id, link)) {
+                Journal.add("link ${link.info.type} ended by itself (${link.channel.describe()}); rebuilding in 2 s")
                 link.channel.close()
                 scope.launch(Dispatchers.IO) {
                     delay(2000)
@@ -258,11 +260,20 @@ class BondService : VpnService() {
         }
         delay(1500)
         var first = true
+        var dumped: Session? = null
         while (true) {
             val current = session
             val now = SystemClock.elapsedRealtime()
+            if (current != null && current.lastPong != 0L && now - current.lastPong > 4_000 && dumped !== current) {
+                dumped = current
+                Journal.add("no pong for ${now - current.lastPong} ms: " +
+                    current.links.values.joinToString(" | ") { "${it.info.type}#${it.id} sent=${it.sent} received=${it.received} ${it.channel.describe()}" })
+            }
             if (current == null || now - current.lastPong > 10_000) {
-                if (current != null) Tunnel.phase = Phase.RECONNECTING
+                if (current != null) {
+                    Tunnel.phase = Phase.RECONNECTING
+                    Journal.add("rebuilding the session: no pong for ${now - current.lastPong} ms")
+                }
                 try {
                     connect(account, server)
                     first = false
@@ -315,6 +326,7 @@ class BondService : VpnService() {
         session = s
         withContext(Dispatchers.IO) { s.sync(networks) }
         Log.i("NetFusion", "session up ($transport), ${s.links.size} link(s), server $address")
+        Journal.add("session up ($transport), ${s.links.size} link(s)")
         s.start()
         val deadline = SystemClock.elapsedRealtime() + 8000
         while (s.lastPong == 0L && SystemClock.elapsedRealtime() < deadline) delay(100)
@@ -323,6 +335,7 @@ class BondService : VpnService() {
             Transport.TCP -> "server TCP tunnel is not reachable"
             Transport.RELAY -> "the relay did not reach the server"
         })
+        Journal.add("first pong after ${SystemClock.elapsedRealtime() - (deadline - 8000)} ms")
         Tunnel.phase = Phase.ON
         Tunnel.error = null
     }

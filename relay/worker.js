@@ -63,24 +63,43 @@ async function relay(origins, path) {
   const [client, server] = Object.values(pair);
   server.accept();
   try { server.binaryType = "arraybuffer"; } catch (e) {}
+  const t0 = Date.now();
+  const sid = Math.random().toString(36).slice(2, 8);
+  const st = { sid, upMsgs: 0, upBytes: 0, downChunks: 0, downBytes: 0, lastUp: 0, lastDown: 0 };
+  const log = (what, extra) => console.log(JSON.stringify({ sid, what, ms: Date.now() - t0, up: st.upMsgs + "/" + st.upBytes, down: st.downChunks + "/" + st.downBytes, lastUp: st.lastUp, lastDown: st.lastDown, ...extra }));
   const socket = connect({ hostname: target.slice(0, cut), port: Number(target.slice(cut + 1)) });
   const writer = socket.writable.getWriter();
   let closed = false;
-  const shutdown = () => {
+  const shutdown = (why, err) => {
     if (closed) return;
     closed = true;
+    log("shutdown", { why: String(why), err: err ? String(err) : undefined });
     try { writer.close(); } catch (e) {}
     try { socket.close(); } catch (e) {}
     try { server.close(1000, "done"); } catch (e) {}
   };
   let chain = Promise.resolve(); // keeps messages in order even when a Blob has to be read
   server.addEventListener("message", (event) => {
-    chain = chain.then(async () => writer.write(await toBytes(event.data))).catch(shutdown);
+    chain = chain.then(async () => {
+      const bytes = await toBytes(event.data);
+      st.upMsgs++; st.upBytes += bytes.length; st.lastUp = Date.now() - t0;
+      if (st.upMsgs <= 6) log("up", { n: bytes.length });
+      await writer.write(bytes);
+    }).catch((e) => shutdown("write-failed", e));
   });
-  server.addEventListener("close", shutdown);
-  server.addEventListener("error", shutdown);
+  server.addEventListener("close", (e) => shutdown("ws-close " + e.code + " " + e.reason));
+  server.addEventListener("error", (e) => shutdown("ws-error", e && e.message));
   socket.readable
-    .pipeTo(new WritableStream({ write(chunk) { server.send(chunk); }, close: shutdown, abort: shutdown }))
-    .catch(shutdown);
+    .pipeTo(new WritableStream({
+      write(chunk) {
+        st.downChunks++; st.downBytes += chunk.length; st.lastDown = Date.now() - t0;
+        if (st.downChunks <= 6) log("down", { n: chunk.length });
+        server.send(chunk);
+      },
+      close() { shutdown("origin-closed"); },
+      abort(e) { shutdown("origin-abort", e); },
+    }))
+    .catch((e) => shutdown("pipe-failed", e));
+  log("open");
   return new Response(null, { status: 101, webSocket: client });
 }

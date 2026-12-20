@@ -43,7 +43,7 @@ private class ProtectedFactory(private val base: SocketFactory, private val prot
  * certificate, so the relay carries ciphertext only.
  */
 class RelayConnection private constructor(
-    val input: InputStream, val output: OutputStream, private val shutdown: () -> Unit
+    val input: InputStream, val output: OutputStream, val pipe: TlsPipe, private val shutdown: () -> Unit
 ) : Closeable {
     override fun close() = shutdown()
 
@@ -75,6 +75,7 @@ class RelayConnection private constructor(
             val listener = object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     Log.i("NetFusion", "relay websocket open after ${System.currentTimeMillis() - started} ms")
+                    Journal.add("relay websocket open (${System.currentTimeMillis() - started} ms)")
                     opened.countDown()
                 }
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -82,12 +83,14 @@ class RelayConnection private constructor(
                     pipe.feed(bytes.toByteArray())
                 }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    Journal.add("relay websocket closing by the relay: $code $reason")
                     pipe.eof()
                     webSocket.close(1000, null)
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = pipe.eof()
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     Log.w("NetFusion", "relay websocket failed: $t")
+                    Journal.add("relay websocket failed: $t")
                     failure = if (response != null) IOException("relay answered HTTP ${response.code}") else t
                     pipe.eof()
                     opened.countDown()
@@ -95,7 +98,8 @@ class RelayConnection private constructor(
             }
             fun stop() {
                 runCatching { pipe.close() }
-                runCatching { reference.get()?.close(1000, null) }
+                // cancel, not close: the session is being thrown away and a graceful close can linger for a minute
+                runCatching { reference.get()?.cancel() }
                 client.dispatcher.executorService.shutdown()
                 client.connectionPool.evictAll()
             }
@@ -116,7 +120,7 @@ class RelayConnection private constructor(
                 stop()
                 throw e
             }
-            return RelayConnection(pipe.input, pipe.output, ::stop)
+            return RelayConnection(pipe.input, pipe.output, pipe, ::stop)
         }
     }
 }

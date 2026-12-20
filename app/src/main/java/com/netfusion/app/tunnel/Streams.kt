@@ -19,6 +19,19 @@ import javax.net.ssl.SSLEngineResult
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
+/** A short in-memory log of tunnel events, shown in the diagnostics report. Never contains traffic or credentials. */
+object Journal {
+    private val lines = ArrayDeque<String>()
+
+    @Synchronized fun add(message: String) {
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        lines.addLast("$stamp $message")
+        while (lines.size > 120) lines.removeFirst()
+    }
+
+    @Synchronized fun text(): String = lines.joinToString("\n")
+}
+
 /** Trusts exactly one certificate: the one whose SHA-256 fingerprint is in the server code. */
 class PinnedTrust(private val fingerprint: String) : X509TrustManager {
     override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
@@ -110,6 +123,8 @@ class TlsPipe(
         }
     }
 
+    fun describe() = "tls dead=$dead failure=$failure hs=${runCatching { engine.handshakeStatus }.getOrNull()}"
+
     override fun close() {
         dead = true
         runCatching { synchronized(lock) { engine.closeOutbound(); drive() } }
@@ -128,6 +143,7 @@ class TlsPipe(
             }
         } catch (e: Exception) {
             failure = e
+            Journal.add("tls pump failed: $e")
         } finally {
             dead = true
             plain.put(done)
@@ -170,7 +186,12 @@ class TlsPipe(
 
     private fun wrapAndSend(src: ByteBuffer) {
         val out = ByteBuffer.allocate(engine.session.packetBufferSize)
+        val had = src.remaining()
         val r = engine.wrap(src, out)
+        if (r.status == SSLEngineResult.Status.BUFFER_OVERFLOW) throw IOException("TLS buffer overflow")
+        if (had > 0 && r.bytesConsumed() == 0 && r.bytesProduced() == 0 && r.status != SSLEngineResult.Status.CLOSED) {
+            throw IOException("TLS stalled (${r.status}, ${r.handshakeStatus})") // would otherwise spin forever holding the lock
+        }
         if (r.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) ready.countDown()
         out.flip()
         if (out.hasRemaining()) transmit(ByteArray(out.remaining()).also { out.get(it) })
@@ -188,6 +209,9 @@ interface Channel : Closeable {
 
     /** Blocks until a packet arrives, returns its length, or -1 when the link is closed. */
     fun read(buffer: ByteArray): Int
+
+    /** One line of state for the diagnostics report. */
+    fun describe(): String = ""
 }
 
 class UdpChannel(private val socket: DatagramSocket) : Channel {
@@ -205,20 +229,34 @@ class UdpChannel(private val socket: DatagramSocket) : Channel {
     override fun close() = socket.close()
 }
 
-class StreamChannel(private val input: InputStream, private val output: OutputStream, private val onClose: () -> Unit = {}) : Channel {
+class StreamChannel(
+    private val input: InputStream, private val output: OutputStream, private val label: String = "", private val detail: () -> String = { "" }, private val onClose: () -> Unit = {}
+) : Channel {
     @Volatile override var closed = false
         private set
     private val queue = LinkedBlockingQueue<ByteArray>(256)
-    private val writer = thread(name = "nf-stream-tx", isDaemon = true) {
+    @Volatile private var written = 0
+    @Volatile private var lastWrite = System.currentTimeMillis()
+    @Volatile private var dropped = 0
+    private val writer: Thread = thread(name = "nf-stream-tx", isDaemon = true) {
         try {
             while (!closed) {
                 val frame = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 output.write(frame)
                 output.flush()
+                written++
+                lastWrite = System.currentTimeMillis()
             }
         } catch (e: Exception) {
+            Journal.add("$label writer stopped: $e")
             close()
         }
+    }
+
+    override fun describe(): String {
+        val where = writer.stackTrace.take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        return "closed=$closed queued=${queue.size} written=$written dropped=$dropped lastWrite=${System.currentTimeMillis() - lastWrite}ms ago " +
+            "writer=${writer.state} [$where] ${detail()}"
     }
 
     override fun send(packet: ByteArray) {
@@ -227,7 +265,7 @@ class StreamChannel(private val input: InputStream, private val output: OutputSt
         frame[0] = (packet.size shr 8).toByte()
         frame[1] = packet.size.toByte()
         System.arraycopy(packet, 0, frame, 2, packet.size)
-        queue.offer(frame) // a full queue drops the packet, like a congested network
+        if (!queue.offer(frame)) dropped++ // a full queue drops the packet, like a congested network
     }
 
     override fun read(buffer: ByteArray): Int {
@@ -252,6 +290,7 @@ class StreamChannel(private val input: InputStream, private val output: OutputSt
     override fun close() {
         if (closed) return
         closed = true
+        Journal.add("$label channel closed")
         runCatching { onClose() }
     }
 }
