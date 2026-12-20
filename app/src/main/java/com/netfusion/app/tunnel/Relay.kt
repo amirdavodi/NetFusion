@@ -1,6 +1,7 @@
 package com.netfusion.app.tunnel
 
 import android.net.Network
+import android.util.Log
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -9,6 +10,7 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
 import okhttp3.Dns
@@ -63,20 +65,29 @@ class RelayConnection private constructor(
                 .build()
             val reference = AtomicReference<WebSocket>()
             val opened = CountDownLatch(1)
+            val received = AtomicLong()
+            val started = System.currentTimeMillis()
             var failure: Throwable? = null
             val pipe = TlsPipe(server.host, server.port, PinnedTrust(server.fingerprint)) { chunk ->
                 val socket = reference.get() ?: throw IOException("relay is not connected")
                 if (!socket.send(chunk.toByteString())) throw IOException("relay connection closed")
             }
             val listener = object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) = opened.countDown()
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) = pipe.feed(bytes.toByteArray())
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    Log.i("NetFusion", "relay websocket open after ${System.currentTimeMillis() - started} ms")
+                    opened.countDown()
+                }
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    received.addAndGet(bytes.size.toLong())
+                    pipe.feed(bytes.toByteArray())
+                }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     pipe.eof()
                     webSocket.close(1000, null)
                 }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = pipe.eof()
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    Log.w("NetFusion", "relay websocket failed: $t")
                     failure = if (response != null) IOException("relay answered HTTP ${response.code}") else t
                     pipe.eof()
                     opened.countDown()
@@ -90,10 +101,17 @@ class RelayConnection private constructor(
             }
             try {
                 val path = "/" + (server.relayLocation ?: "")
-                reference.set(client.newWebSocket(Request.Builder().url("https://$relayHost$path").build(), listener))
+                // 10.0.2.2 is the emulator's alias for the host computer; CI tests use a cleartext relay there.
+                val scheme = if (relayHost.startsWith("10.0.2.2")) "http" else "https"
+                reference.set(client.newWebSocket(Request.Builder().url("$scheme://$relayHost$path").build(), listener))
                 if (!opened.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IOException("cannot reach the relay")
                 failure?.let { throw IOException("cannot reach the relay: ${it.message}") }
-                pipe.connect(timeoutMs)
+                try {
+                    pipe.connect(timeoutMs)
+                } catch (e: IOException) {
+                    throw IOException("${e.message} (the relay answered, ${received.get()} bytes came back from the server)", e)
+                }
+                Log.i("NetFusion", "relay tunnel up after ${System.currentTimeMillis() - started} ms")
             } catch (e: Exception) {
                 stop()
                 throw e

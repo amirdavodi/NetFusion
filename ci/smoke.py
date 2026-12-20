@@ -7,6 +7,7 @@ import json, re, ssl, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 
 APK, CODE, PASSWORD = sys.argv[1], sys.argv[2], sys.argv[3]
+RELAY_CODE = CODE + "@10.0.2.2:9000/sg"  # same server, reached through ci/relay.py like the Cloudflare Worker
 PKG = "com.netfusion.app"
 TLS = ssl._create_unverified_context()  # test runner talking to its own throwaway server
 
@@ -187,6 +188,36 @@ tap("Dashboard")
 tap("power", 5)
 if not wait_for("Tap to connect", 20):
     fail("did not disconnect after the TCP test")
+# And through the relay (the Cloudflare path): sign-in, the session call and the tunnel all go over WebSocket + end-to-end TLS.
+tap("Dashboard")
+tap("Account and subscription")
+tap("Sign out", 3)
+fill("Server code", RELAY_CODE)
+fill("Username", "buyer1")
+fill("Password", PASSWORD)
+tap("Sign in", 15)
+if not wait_for("Refresh", 40):
+    fail("sign-in through the relay did not work")
+show("relay sign-in")
+tap("Back")
+tap("power", 3)
+if not wait_for("NetFusion is ON", 60):
+    fail("relay tunnel did not connect")
+tap("Connections")
+tap("Test through NetFusion", 30)
+paths = server("/api/admin/overview", boss)["sessions"][0]["paths"]
+up, down = sum(p["up"] for p in paths), sum(p["down"] for p in paths)
+print("relay paths", paths)
+if down < 2_000_000 or up < 500_000:
+    fail("traffic did not cross the relay tunnel: up=%d down=%d" % (up, down))
+log = open("/tmp/relay.log").read()
+if "websocket open" not in log:
+    fail("the relay never saw a connection: " + log)
+print("RELAY TUNNEL CARRIED up=%d down=%d" % (up, down))
+tap("Dashboard")
+tap("power", 5)
+if not wait_for("Tap to connect", 20):
+    fail("did not disconnect after the relay test")
 for tab in ["Modes", "Statistics", "Settings"]:
     tap(tab)
     show(tab)

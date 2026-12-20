@@ -18,7 +18,7 @@ data class ServerCode(
     val relayHost: String? = null, val relayLocation: String? = null
 ) {
     companion object {
-        private val pattern = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})(?:@([A-Za-z0-9.-]+)(?:/([A-Za-z0-9_-]{1,32}))?)?$""")
+        private val pattern = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})(?:@([A-Za-z0-9.-]+(?::\d{1,5})?)(?:/([A-Za-z0-9_-]{1,32}))?)?$""")
 
         fun parse(text: String): ServerCode? {
             val m = pattern.find(text.trim()) ?: return null
