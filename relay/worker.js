@@ -9,16 +9,41 @@ import { connect } from "cloudflare:sockets";
 
 export default {
   async fetch(request, env) {
-    if (request.headers.get("Upgrade") !== "websocket") {
-      return new Response("NetFusion relay is running.\n", { status: 200 });
-    }
     let origins = {};
     try {
       origins = JSON.parse(env.ORIGINS || "{}");
     } catch (e) {
       return new Response("ORIGINS is not valid JSON", { status: 500 });
     }
-    const target = origins[new URL(request.url).pathname.replace(/^\/+/, "")];
+    const path = new URL(request.url).pathname;
+    // Diagnostics: open https://<worker>/probe/<location> in a browser. It makes this Worker
+    // connect to the origin, send a plain HTTP line and report what came back.
+    if (path.startsWith("/probe/")) {
+      const loc = path.slice("/probe/".length);
+      const out = { location: loc, target: origins[loc] || null };
+      if (!out.target) return Response.json({ ...out, error: "unknown location" }, { status: 404 });
+      const wait = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error("timeout after " + ms + " ms")), ms));
+      const t0 = Date.now();
+      const cut = out.target.lastIndexOf(":");
+      try {
+        const s = connect({ hostname: out.target.slice(0, cut), port: Number(out.target.slice(cut + 1)) });
+        await Promise.race([s.opened, wait(6000)]);
+        out.connectedMs = Date.now() - t0;
+        const w = s.writable.getWriter();
+        await w.write(new TextEncoder().encode("GET / HTTP/1.0\r\n\r\n"));
+        const first = await Promise.race([s.readable.getReader().read(), wait(6000)]);
+        out.replyBytes = first.value ? first.value.length : 0;
+        out.replyStart = first.value ? new TextDecoder().decode(first.value.slice(0, 80)) : "";
+        try { s.close(); } catch (e) {}
+      } catch (e) {
+        out.error = String(e);
+      }
+      return Response.json(out);
+    }
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("NetFusion relay is running.\n", { status: 200 });
+    }
+    const target = origins[path.replace(/^\/+/, "")];
     if (!target) return new Response("unknown location", { status: 404 });
     const cut = target.lastIndexOf(":");
     const hostname = target.slice(0, cut);
