@@ -1,4 +1,6 @@
 # Changelog
+## Unreleased
+- deploy/reality.sh: installs Xray with a VLESS + Reality entrance on its own port and prints a client link (step 1: prove it passes the network before building it into the app)
 ## 0.5.3
 - Settings: "Find the best Cloudflare route". Some networks (found on a real phone, Wi-Fi and mobile data) drop uploads to parts of Cloudflare; the app tests a spread of Cloudflare addresses with real upload traffic to the relay Worker (/wsecho), keeps the best one per network type and uses it for sign-in and the tunnel. Results are measured, never assumed.
 - relay/worker.js: /wsecho (upload test) and /httpecho routes; lighter relay loop

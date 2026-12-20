@@ -27,3 +27,15 @@ Account. Administrators get the admin panel; customers create an account and you
 - Payment is manual: the customer pays you, you activate the account.
 - One app cannot normally use two Wi-Fi networks at once.
 - Not yet security audited. Debug-signed test builds.
+
+
+## Reality entrance (experimental, step 1)
+
+For networks that reset or throttle ordinary connections to the server, `deploy/reality.sh` adds a VLESS + Reality entrance
+(Xray) on its own port next to the NetFusion server; nothing of the NetFusion server changes:
+
+    curl -fL https://raw.githubusercontent.com/amirdavodi/NetFusion/main/deploy/reality.sh | sudo bash
+
+It prints a `vless://` link. Step 1 only proves, with an off-the-shelf client (v2rayNG, Hiddify), that Reality passes your
+network. Carrying the NetFusion tunnel over it inside the app (step 2) is built only after that test succeeds.
+The script was checked with stub commands, not on a real server yet.
