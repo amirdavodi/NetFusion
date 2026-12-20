@@ -7,7 +7,7 @@ import json, re, ssl, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 
 APK, CODE, PASSWORD = sys.argv[1], sys.argv[2], sys.argv[3]
-PKG = "com.netfusion.vpn"
+PKG = "com.netfusion.app"
 TLS = ssl._create_unverified_context()  # test runner talking to its own throwaway server
 
 def adb(*args):
@@ -98,7 +98,7 @@ adb("shell", "wm", "size", "720x1600")
 adb("shell", "wm", "density", "260")
 print(adb("install", "-r", "-g", APK))
 adb("logcat", "-c")
-adb("shell", "am", "start", "-W", "-n", PKG + "/com.netfusion.app.MainActivity")
+adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
 time.sleep(12)
 show("launch")
 

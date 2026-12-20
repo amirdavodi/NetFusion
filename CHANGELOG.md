@@ -1,6 +1,4 @@
 # Changelog
-## 0.5.1
-- New package id (com.netfusion.vpn) so it installs as a fresh app next to any leftover install signed with another key
 ## 0.5.0
 - TCP transport for networks that block UDP (Settings: Use TCP), server endpoint POST /tunnel
 - Cloudflare relay: server code can end with @worker.host/location; the app tunnels over WebSocket through a Worker (relay/worker.js) with TLS end to end
