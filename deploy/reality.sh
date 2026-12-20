@@ -94,3 +94,16 @@ echo "Import this link into v2rayNG (Android) or Hiddify, then test the internet
 echo
 echo "vless://$UUID@$IP:$PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$SNI&fp=chrome&pbk=$PUB&sid=$SID&type=tcp#NetFusion-Reality"
 echo
+echo "For the NetFusion app itself (Reality inside the app) use this server code:"
+echo
+NFPORT="$(sed -n 's/.*-port[ =]\([0-9]\{1,5\}\).*/\1/p' /etc/systemd/system/netfusion.service 2>/dev/null | head -n1)"
+BASE=""
+if command -v netfusion-server >/dev/null 2>&1; then
+  BASE="$(netfusion-server -port "${NFPORT:-443}" -public "$IP" -code 2>/dev/null | sed -n 's/^SERVER CODE: //p' | head -n1)"
+fi
+if [ -n "$BASE" ]; then
+  echo "${BASE}~$PORT/$UUID/$PUB/$SID/$SNI"
+else
+  echo "(could not read the NetFusion server code here; take it from the server and append: ~$PORT/$UUID/$PUB/$SID/$SNI)"
+fi
+echo

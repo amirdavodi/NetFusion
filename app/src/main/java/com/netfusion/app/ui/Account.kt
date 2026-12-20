@@ -136,8 +136,8 @@ fun AccountScreen(close: () -> Unit) {
         message = null
         scope.launch {
             try {
-                action(Api(server, account.token, null, savedIp(server)))
-                val api = Api(server, account.token, null, savedIp(server))
+                action(Api(server, account.token, null, savedIp(server), context))
+                val api = Api(server, account.token, null, savedIp(server), context)
                 shop = api.call("/api/plans")
                 if (account.token.isNotEmpty()) {
                     me = api.call("/api/me")
@@ -171,7 +171,7 @@ fun AccountScreen(close: () -> Unit) {
         if (!isAdmin || server == null) return@LaunchedEffect
         while (true) {
             try {
-                val api = Api(server, account.token, null, savedIp(server))
+                val api = Api(server, account.token, null, savedIp(server), context)
                 status = api.call("/api/admin/status")
                 overview = api.call("/api/admin/overview")
                 if (showLogs) logs = api.call("/api/admin/logs").optString("text")

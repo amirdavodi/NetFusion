@@ -34,7 +34,7 @@ import kotlinx.coroutines.*
 enum class Phase { OFF, CONNECTING, ON, RECONNECTING }
 
 /** How tunnel packets travel: UDP datagrams, a TCP stream, or a TCP stream through the Cloudflare relay. */
-enum class Transport { UDP, TCP, RELAY }
+enum class Transport { UDP, TCP, RELAY, REALITY }
 
 data class LinkStat(val type: String, val rttMs: Double, val alive: Boolean, val sent: Long, val received: Long)
 
@@ -123,6 +123,17 @@ class BondService : VpnService() {
                     runCatching { raw.close() }
                     throw e
                 }
+            }
+            Transport.REALITY -> {
+                val ssl = RealityEngine.open(applicationContext, code, info.network)
+                try {
+                    Http.openTunnel(ssl.inputStream, ssl.outputStream)
+                    ssl.soTimeout = 0
+                } catch (e: Exception) {
+                    runCatching { ssl.close() }
+                    throw e
+                }
+                StreamChannel(ssl.inputStream, ssl.outputStream, "reality link") { runCatching { ssl.close() } }
             }
             Transport.RELAY -> {
                 val connection = RelayConnection.open(code, info.network, { protect(it) }, ip = store.relayIp(code.relayHost.orEmpty(), info.type))
@@ -301,8 +312,9 @@ class BondService : VpnService() {
         val network = networks.firstOrNull { it.isDefault && it.validated }
             ?: networks.firstOrNull { it.validated } ?: networks.firstOrNull()
             ?: throw java.io.IOException("no internet connection")
-        val reply = Api(server, account.token, network.network, server.relayHost?.let { Store(this).relayIp(it, network.type) }).call("/api/session", org.json.JSONObject())
+        val reply = Api(server, account.token, network.network, server.relayHost?.let { Store(this).relayIp(it, network.type) }, this).call("/api/session", org.json.JSONObject())
         val transport = when {
+            server.reality != null -> Transport.REALITY
             server.relayHost != null -> Transport.RELAY
             Store(this).tcp -> Transport.TCP
             else -> Transport.UDP
@@ -334,6 +346,7 @@ class BondService : VpnService() {
             Transport.UDP -> "server UDP port is not reachable (try \"Use TCP\" in Settings)"
             Transport.TCP -> "server TCP tunnel is not reachable"
             Transport.RELAY -> "the relay did not reach the server"
+            Transport.REALITY -> "the Reality tunnel did not reach the server"
         })
         Journal.add("first pong after ${SystemClock.elapsedRealtime() - (deadline - 8000)} ms")
         Tunnel.phase = Phase.ON
@@ -357,8 +370,14 @@ class BondService : VpnService() {
 
     override fun onRevoke() = shutdown(null)
 
+    override fun onCreate() {
+        super.onCreate()
+        RealityEngine.vpn = this
+    }
+
     override fun onDestroy() {
         if (job != null) shutdown(null)
+        RealityEngine.vpn = null
         scope.cancel()
         super.onDestroy()
     }

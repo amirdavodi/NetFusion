@@ -15,22 +15,31 @@ import org.json.JSONObject
  */
 data class ServerCode(
     val host: String, val port: Int, val fingerprint: String,
-    val relayHost: String? = null, val relayLocation: String? = null
+    val relayHost: String? = null, val relayLocation: String? = null,
+    val reality: RealityParams? = null
 ) {
     companion object {
-        private val pattern = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})(?:@([A-Za-z0-9.-]+(?::\d{1,5})?)(?:/([A-Za-z0-9_-]{1,32}))?)?$""")
+        private val pattern = Regex("""^([A-Za-z0-9.-]+):(\d{1,5})#([0-9a-fA-F]{64})(?:~(\d{1,5})/([0-9a-fA-F-]{36})/([A-Za-z0-9_-]{43})/([0-9a-fA-F]{1,16})/([A-Za-z0-9.-]{1,100}))?(?:@([A-Za-z0-9.-]+(?::\d{1,5})?)(?:/([A-Za-z0-9_-]{1,32}))?)?$""")
 
         fun parse(text: String): ServerCode? {
             val m = pattern.find(text.trim()) ?: return null
             val port = m.groupValues[2].toInt()
             if (port !in 1..65535) return null
+            val reality = if (m.groupValues[4].isEmpty()) null else {
+                val rp = m.groupValues[4].toInt()
+                if (rp !in 1..65535) return null
+                RealityParams(rp, m.groupValues[5].lowercase(), m.groupValues[6], m.groupValues[7].lowercase(), m.groupValues[8])
+            }
             return ServerCode(
                 m.groupValues[1], port, m.groupValues[3].lowercase(),
-                m.groupValues[4].ifEmpty { null }, m.groupValues[5].ifEmpty { null }
+                m.groupValues[9].ifEmpty { null }, m.groupValues[10].ifEmpty { null }, reality
             )
         }
     }
 }
+
+/** "~port/uuid/publicKey/shortId/serverName" after the fingerprint: how to reach the server's VLESS + Reality entrance. */
+data class RealityParams(val port: Int, val uuid: String, val publicKey: String, val shortId: String, val sni: String)
 
 class ApiError(val status: Int, message: String) : Exception(message)
 
@@ -48,14 +57,30 @@ class Account(context: Context) {
 /** HTTPS client that trusts exactly one certificate: the one named in the server code. */
 class Api(
     private val server: ServerCode, private val token: String, private val network: Network? = null,
-    private val relayIp: String? = null
+    private val relayIp: String? = null, private val context: Context? = null
 ) {
     suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
-        val (status, text) = if (server.relayHost != null) viaRelay(path, body) else direct(path, body)
+        val (status, text) = when {
+            server.reality != null -> viaReality(path, body)
+            server.relayHost != null -> viaRelay(path, body)
+            else -> direct(path, body)
+        }
         if (status >= 400) {
             throw ApiError(status, runCatching { JSONObject(text).getString("error") }.getOrDefault("error $status"))
         }
         JSONObject(text)
+    }
+
+    private fun viaReality(path: String, body: JSONObject?): Pair<Int, String> {
+        val ssl = RealityEngine.open(context ?: throw java.io.IOException("no context for Reality"), server, network)
+        try {
+            return Http.call(
+                ssl.inputStream, ssl.outputStream, server.host, if (body != null) "POST" else "GET", path, token,
+                body?.toString()?.toByteArray()
+            )
+        } finally {
+            runCatching { ssl.close() }
+        }
     }
 
     private fun viaRelay(path: String, body: JSONObject?): Pair<Int, String> {

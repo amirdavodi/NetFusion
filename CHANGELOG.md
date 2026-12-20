@@ -1,4 +1,7 @@
 # Changelog
+## 0.6.0
+- Reality (VLESS + Reality via Xray-core) built into the app. A server code with a `~port/uuid/publicKey/shortId/serverName` part makes the app reach the server through Reality instead of the Cloudflare relay. Run `deploy/reality.sh` on the server; it prints the full code.
+
 ## Unreleased
 - deploy/reality.sh: installs Xray with a VLESS + Reality entrance on its own port and prints a client link (step 1: prove it passes the network before building it into the app)
 ## 0.5.3

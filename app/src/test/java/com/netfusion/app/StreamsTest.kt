@@ -176,4 +176,20 @@ class RoutesTest {
         org.junit.Assert.assertEquals("3.3.3.3", RouteProbe.best(results)?.ip)
         org.junit.Assert.assertNull(RouteProbe.best(results.filter { !it.ok }))
     }
+
+    @Test fun realityCodeParsesAndBuildsConfig() {
+        val fp = "a".repeat(64)
+        val pbk = "A".repeat(43)
+        val uuid = "11111111-2222-3333-4444-555555555555"
+        val code = ServerCode.parse("1.2.3.4:443#$fp~8443/$uuid/$pbk/ab12cd34/www.microsoft.com")!!
+        assertEquals(8443, code.reality!!.port)
+        assertEquals(pbk, code.reality!!.publicKey)
+        assertNull(code.relayHost)
+        assertNull(ServerCode.parse("1.2.3.4:443#$fp~99999/$uuid/$pbk/ab/x.com"))
+        val text = RealityConfig.build(code, 12345, "/tmp/x.log")
+        assertTrue(text.contains("\"port\": 12345"))
+        assertTrue(text.contains("\"security\": \"reality\""))
+        assertTrue(text.contains(pbk))
+        assertTrue(text.contains("\"port\": 443,"))
+    }
 }
