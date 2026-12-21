@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class Line(val step: Step, val state: Boolean?, val detail: String)
+private data class ProgressLine(val step: Step, val state: Boolean?, val detail: String)
 
 @Composable
 fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage: (Boolean) -> Unit) {
@@ -30,11 +30,12 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var lines by remember { mutableStateOf(listOf<Line>()) }
+    var lines by remember { mutableStateOf(listOf<ProgressLine>()) }
     var install by remember { mutableStateOf(store.install) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    val tokenGone = tr("The saved token is gone.", "توکن ذخیره‌شده نیست.")
 
-    fun label(step: Step) = when (step) {
+    @Composable fun label(step: Step) = when (step) {
         Step.TOKEN -> tr("Check the token", "بررسی توکن")
         Step.ACCOUNT -> tr("Find your account", "پیدا کردن حساب")
         Step.NAME -> tr("Your workers.dev address", "آدرس workers.dev شما")
@@ -88,7 +89,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
                                 val result = withContext(Dispatchers.IO) {
                                     val api = CloudflareApi(token)
                                     install(api, workerFiles(context), { step, state, detail ->
-                                        lines = lines.filter { it.step != step } + Line(step, state, detail)
+                                        lines = lines.filter { it.step != step } + ProgressLine(step, state, detail)
                                     }, { host -> waitUntilReachable(host) })
                                 }
                                 secrets.put("token", token)
@@ -144,7 +145,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
                     busy = true; error = null
                     scope.launch {
                         try {
-                            val saved = secrets.get("token") ?: throw IllegalStateException(tr("The saved token is gone. Paste it again to delete.", "توکن ذخیره‌شده نیست."))
+                            val saved = secrets.get("token") ?: throw IllegalStateException(tokenGone)
                             withContext(Dispatchers.IO) { CloudflareApi(saved).delete(current.account, current.script) }
                             secrets.remove("token"); store.install = null; install = null; lines = emptyList()
                         } catch (e: Exception) { error = CloudflareApi.explain(e, persian) } finally { busy = false }
