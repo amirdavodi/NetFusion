@@ -1,92 +1,37 @@
 package com.netfusion.app.data
 
 import android.content.Context
-import com.netfusion.app.core.Mode
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Locale
 
-data class SpeedResult(
-    val time: Long, val path: String, val downMbps: Double?, val upMbps: Double?,
-    val idleMs: Double?, val loadedMs: Double?, val jitterMs: Double?
-)
+/** What the installer created on the user's own Cloudflare account. Nothing here leaves the phone. */
+data class Install(
+    val account: String, val script: String, val host: String, val uuid: String, val path: String
+) {
+    /** A standard VLESS link, so the Worker can already be tried in any VLESS client. */
+    val link: String get() =
+        "vless://$uuid@$host:443?encryption=none&security=tls&sni=$host&fp=chrome&type=ws&host=$host&path=%2F$path#NetFusion"
+}
 
-data class DayUsage(val day: String, val mobile: Long, val other: Long, val down: Long, val up: Long)
-
-/** Local persistence. Nothing here ever leaves the device. */
 class Store(context: Context) {
     private val p = context.getSharedPreferences("netfusion", Context.MODE_PRIVATE)
 
     var persian: Boolean
         get() = p.getBoolean("fa", Locale.getDefault().language == "fa")
         set(v) = p.edit().putBoolean("fa", v).apply()
-    var mode: Mode
-        get() = runCatching { Mode.valueOf(p.getString("mode", "SMART")!!) }.getOrDefault(Mode.SMART)
-        set(v) = p.edit().putString("mode", v.name).apply()
-    var host: String
-        get() = p.getString("host", "1.1.1.1")!!
-        set(v) = p.edit().putString("host", v).apply()
-    var intervalSec: Int
-        get() = p.getInt("interval", 2)
-        set(v) = p.edit().putInt("interval", v).apply()
-    var cellular: Boolean
-        get() = p.getBoolean("cellular", false)
-        set(v) = p.edit().putBoolean("cellular", v).apply()
 
-    /** Carry the tunnel over TCP instead of UDP, for networks that block UDP. */
-    var tcp: Boolean
-        get() = p.getBoolean("tcp", false)
-        set(v) = p.edit().putBoolean("tcp", v).apply()
-
-    /** The Cloudflare IP the route test found to work for [type] ("Wi-Fi", "Cellular"); null = ordinary DNS. */
-    fun relayIp(relayHost: String, type: String): String? = p.getString("rip.$relayHost.$type", null)
-
-    fun setRelayIp(relayHost: String, type: String, ip: String?) {
-        p.edit().apply { if (ip == null) remove("rip.$relayHost.$type") else putString("rip.$relayHost.$type", ip) }.apply()
-    }
-
-    var bondCellular: Boolean
-        get() = p.getBoolean("bondCellular", true)
-        set(v) = p.edit().putBoolean("bondCellular", v).apply()
-
-    fun results(): List<SpeedResult> = runCatching {
-        val a = JSONArray(p.getString("results", "[]"))
-        (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i)
-            fun d(k: String) = if (o.has(k)) o.getDouble(k) else null
-            SpeedResult(o.getLong("t"), o.getString("p"), d("d"), d("u"), d("i"), d("l"), d("j"))
+    var install: Install?
+        get() {
+            val account = p.getString("i_account", null) ?: return null
+            return Install(
+                account, p.getString("i_script", "")!!, p.getString("i_host", "")!!,
+                p.getString("i_uuid", "")!!, p.getString("i_path", "")!!
+            )
         }
-    }.getOrDefault(emptyList())
-
-    fun addResult(r: SpeedResult) {
-        val a = JSONArray()
-        (listOf(r) + results()).take(50).forEach {
-            a.put(JSONObject().put("t", it.time).put("p", it.path).putOpt("d", it.downMbps)
-                .putOpt("u", it.upMbps).putOpt("i", it.idleMs).putOpt("l", it.loadedMs).putOpt("j", it.jitterMs))
+        set(v) {
+            val e = p.edit()
+            if (v == null) listOf("i_account", "i_script", "i_host", "i_uuid", "i_path").forEach { e.remove(it) }
+            else e.putString("i_account", v.account).putString("i_script", v.script).putString("i_host", v.host)
+                .putString("i_uuid", v.uuid).putString("i_path", v.path)
+            e.apply()
         }
-        p.edit().putString("results", a.toString()).apply()
-    }
-
-    fun usage(): List<DayUsage> = runCatching {
-        val o = JSONObject(p.getString("usage", "{}")!!)
-        o.keys().asSequence().map {
-            val v = o.getJSONArray(it)
-            DayUsage(it, v.getLong(0), v.getLong(1), v.optLong(2), v.optLong(3))
-        }.sortedByDescending { it.day }.toList()
-    }.getOrDefault(emptyList())
-
-    fun addUsage(mobile: Long, other: Long, down: Long, up: Long) {
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val all = (usage().associateBy { it.day }).toMutableMap()
-        val old = all[today] ?: DayUsage(today, 0, 0, 0, 0)
-        all[today] = DayUsage(today, old.mobile + mobile, old.other + other, old.down + down, old.up + up)
-        val o = JSONObject()
-        all.values.sortedByDescending { it.day }.take(31).forEach {
-            o.put(it.day, JSONArray().put(it.mobile).put(it.other).put(it.down).put(it.up))
-        }
-        p.edit().putString("usage", o.toString()).apply()
-    }
-
-    fun reset() = p.edit().remove("results").remove("usage").apply()
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.netfusion.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.6.1"
+        versionCode = 20
+        versionName = "0.7.0"
     }
 
     compileOptions {
@@ -23,6 +23,9 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     buildFeatures { compose = true }
+
+    // The Worker the app installs is bundled from /worker.
+    sourceSets["main"].assets.srcDir("../worker")
 }
 
 dependencies {
@@ -34,9 +37,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation(files("libs/nfxray.aar")) // Xray-core (Reality), built by the xray job in CI
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.json:json:20240303")
 }
