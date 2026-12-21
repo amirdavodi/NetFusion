@@ -1,4 +1,7 @@
 # Changelog
+## 0.6.1
+- Reality: the tunnel now targets the server's own public address instead of 127.0.0.1, because the Xray server blocks loopback targets ("blocked by a finalrule"). Found on a real server: the phone reached the Reality entrance and was accepted.
+
 ## 0.6.0
 - Reality (VLESS + Reality via Xray-core) built into the app. A server code with a `~port/uuid/publicKey/shortId/serverName` part makes the app reach the server through Reality instead of the Cloudflare relay. Run `deploy/reality.sh` on the server; it prints the full code.
 

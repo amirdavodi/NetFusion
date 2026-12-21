@@ -190,6 +190,7 @@ class RoutesTest {
         assertTrue(text.contains("\"port\": 12345"))
         assertTrue(text.contains("\"security\": \"reality\""))
         assertTrue(text.contains(pbk))
+        assertTrue(text.contains("\"address\": \"1.2.3.4\""))
         assertTrue(text.contains("\"port\": 443,"))
     }
 }

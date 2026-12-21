@@ -20,7 +20,8 @@ import nfxray.Protector
 object RealityConfig {
     /**
      * Xray listens on 127.0.0.1:[localPort]; whatever connects there is carried over Reality to the server and
-     * handed to 127.0.0.1:<NetFusion port> on the server itself. Every value was validated by [ServerCode.parse].
+     * handed to <server address>:<NetFusion port>, which is the server itself. The server's own public address is used
+     * on purpose: Xray's freedom outbound refuses loopback and private targets ("blocked by a finalrule"). Every value was validated by [ServerCode.parse].
      */
     fun build(server: ServerCode, localPort: Int, logFile: String): String {
         val r = server.reality ?: throw IOException("the server code has no Reality part")
@@ -29,7 +30,7 @@ object RealityConfig {
           "log": { "loglevel": "warning", "error": "$logFile" },
           "inbounds": [{
             "tag": "door", "listen": "127.0.0.1", "port": $localPort, "protocol": "dokodemo-door",
-            "settings": { "address": "127.0.0.1", "port": ${server.port}, "network": "tcp" }
+            "settings": { "address": "${server.host}", "port": ${server.port}, "network": "tcp" }
           }],
           "outbounds": [{
             "protocol": "vless",
