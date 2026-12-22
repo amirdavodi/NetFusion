@@ -66,8 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app-debug.apk NetFusion.apk
-          gh release create "v0.7.0-build${{ github.run_number }}" NetFusion.apk \
+          gh release create "v0.8.0-build${{ github.run_number }}" NetFusion.apk \
             --repo "$GITHUB_REPOSITORY" \
-            --title "NetFusion 0.7.0 (build ${{ github.run_number }})" \
+            --title "NetFusion 0.8.0 (build ${{ github.run_number }})" \
             --notes "Beta: installs your own private Cloudflare Worker with your own API token." \
             --target "$GITHUB_SHA" --latest
