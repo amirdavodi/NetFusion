@@ -47,6 +47,8 @@ fun RadarCard(install: Install, store: Store) {
     var best by remember { mutableStateOf(fromJson(info?.let { store.radar(it.key) })) }
     var message by remember { mutableStateOf<String?>(null) }
     val cancel = remember { AtomicBoolean(false) }
+    val fa = LocalPersian.current
+    fun t(en: String, fa2: String) = if (fa) fa2 else en
 
     Card {
         Title(tr("1. Upload test", "۱. تست آپلود"))
@@ -60,9 +62,9 @@ fun RadarCard(install: Install, store: Store) {
             busy = true; test = null; info = currentNetwork(context)
             scope.launch {
                 val r = withContext(Dispatchers.IO) { Prober.probe(install.host, null, 443, info?.network, Radar.FULL) }
-                test = if (r.ok) tr("Passed: ${r.acked}/${r.sent} messages in ${r.ms} ms (${num(r.kBps, 0)} KB/s upload).",
+                test = if (r.ok) t("Passed: ${r.acked}/${r.sent} messages in ${r.ms} ms (${num(r.kBps, 0)} KB/s upload).",
                     "موفق: ${r.acked} از ${r.sent} پیام در ${r.ms} میلی‌ثانیه (آپلود ${num(r.kBps, 0)} کیلوبایت/ثانیه).")
-                else tr("Failed: ${r.acked}/${r.sent} messages arrived${r.error?.let { " ($it)" } ?: ""}.",
+                else t("Failed: ${r.acked}/${r.sent} messages arrived${r.error?.let { " ($it)" } ?: ""}.",
                     "ناموفق: ${r.acked} از ${r.sent} پیام رسید${r.error?.let { " ($it)" } ?: ""}.")
                 busy = false
             }
@@ -90,7 +92,7 @@ fun RadarCard(install: Install, store: Store) {
                         }
                         val top = rank(results, 20)
                         if (top.isNotEmpty() && now != null) { store.setRadar(now.key, toJson(top)); best = top }
-                        else if (!cancel.get()) message = tr(
+                        else if (!cancel.get()) message = t(
                             "No route carried the upload on this network. The Worker cannot be used here.",
                             "هیچ مسیری روی این شبکه آپلود را نرساند. Worker روی این شبکه قابل استفاده نیست."
                         )

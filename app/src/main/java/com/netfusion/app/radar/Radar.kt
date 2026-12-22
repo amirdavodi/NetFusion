@@ -73,8 +73,8 @@ object Prober {
     private fun client(network: Network?, ip: String?): OkHttpClient {
         val builder = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).pingInterval(0, TimeUnit.SECONDS)
         if (network != null) builder.socketFactory(network.socketFactory)
-        if (ip != null) builder.dns(Dns { listOf(InetAddress.getByName(ip)) })
-        else if (network != null) builder.dns(Dns { network.getAllByName(it).toList() })
+        if (ip != null) builder.dns(object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName(ip)) })
+        else if (network != null) builder.dns(object : Dns { override fun lookup(hostname: String) = network.getAllByName(hostname).toList() })
         return builder.build()
     }
 
