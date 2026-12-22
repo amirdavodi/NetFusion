@@ -1,11 +1,13 @@
-// Package nfxray runs Xray-core (VLESS + Reality) inside the app. Built into an Android library with gomobile
-// (see .github/workflows/build-apk.yml); the Kotlin side owns the local ports and decides which phone network
-// each outgoing socket is bound to, through the Protector callback.
+// Package nfxray runs Xray-core inside the app. Built into an Android library with gomobile
+// (see .github/workflows/build-apk.yml). The Kotlin side owns the VpnService: it hands over the TUN file
+// descriptor, and keeps Xray's own sockets out of the VPN through the Protector callback.
 package nfxray
 
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -49,14 +51,23 @@ func control(network, address string, c syscall.RawConn) error {
 	return nil
 }
 
-// Start runs Xray with the given JSON configuration. Stop must be called before starting a different one.
-func Start(configJSON string, p Protector) error {
+// Start runs Xray with the given JSON configuration. tunFd is the descriptor of the VpnService TUN interface when
+// the configuration has a "tun" inbound (Xray reads it from the XRAY_TUN_FD environment variable), or 0 when
+// there is none. p may be nil. Stop must be called before starting a different configuration.
+func Start(configJSON string, tunFd int, p Protector) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if instance != nil {
 		return errors.New("xray is already running")
 	}
 	protector = p
+	if tunFd > 0 {
+		if err := os.Setenv("XRAY_TUN_FD", strconv.Itoa(tunFd)); err != nil {
+			return err
+		}
+	} else {
+		_ = os.Unsetenv("XRAY_TUN_FD")
+	}
 	once.Do(func() { onceErr = internet.RegisterDialerController(control) })
 	if onceErr != nil {
 		return onceErr
