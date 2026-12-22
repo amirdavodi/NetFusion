@@ -155,6 +155,8 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
             }
         }
 
+        install?.let { RadarCard(it, store) }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { onLanguage(!persian) }) { Text(if (persian) "English" else "فارسی") }
         }

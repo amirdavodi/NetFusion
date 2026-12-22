@@ -8,8 +8,11 @@ data class Install(
     val account: String, val script: String, val host: String, val uuid: String, val path: String
 ) {
     /** A standard VLESS link, so the Worker can already be tried in any VLESS client. */
-    val link: String get() =
-        "vless://$uuid@$host:443?encryption=none&security=tls&sni=$host&fp=chrome&type=ws&host=$host&path=%2F$path#NetFusion"
+    val link: String get() = linkFor(null, 443)
+
+    /** The same Worker reached through [ip] (null: by name) on [port]; the SNI and Host stay the Worker's own name. */
+    fun linkFor(ip: String?, port: Int): String =
+        "vless://$uuid@${ip ?: host}:$port?encryption=none&security=tls&sni=$host&fp=chrome&type=ws&host=$host&path=%2F$path#NF-${ip ?: "dns"}-$port"
 }
 
 class Store(context: Context) {
@@ -34,4 +37,8 @@ class Store(context: Context) {
                 .putString("i_uuid", v.uuid).putString("i_path", v.path)
             e.apply()
         }
+
+    /** The radar's measured routes for one network (Wi-Fi, or one mobile operator), as JSON. */
+    fun radar(key: String): String? = p.getString("radar_$key", null)
+    fun setRadar(key: String, json: String) = p.edit().putString("radar_$key", json).apply()
 }
