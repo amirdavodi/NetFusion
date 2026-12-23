@@ -44,7 +44,9 @@ export function profileTitle(quota) {
 
 /** Builds the subscription response parts: base64 body of links + headers. */
 export function buildSubscription({ uuid, host, path, routes, quota }) {
-  const links = routes.map((r) => vlessLink({ uuid, host, path }, r));
+  // Nothing published yet: offer the Worker's own address so the client imports something that works.
+  const list = routes.length ? routes : [{ ip: host, port: 443, name: 'NF default (publish routes from the app for faster ones)' }];
+  const links = list.map((r) => vlessLink({ uuid, host, path }, r));
   return {
     body: base64(links.join('\n')),
     headers: {

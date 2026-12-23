@@ -20,3 +20,7 @@
 - Radar measures ping on every route and ranks by speed and ping together; the list shows both.
 - The VPN uses the best saved route for the network the phone is on right now (Wi-Fi or this SIM's operator).
 - Subscription entries carry the measured ping in their names.
+
+## 0.12.1
+- Subscription is never empty: before any routes are published it offers the Worker's own address.
+- Subscription card: button to create a new subscription address (the old one stops working).

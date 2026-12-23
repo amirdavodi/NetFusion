@@ -43,4 +43,7 @@ const sub = buildSubscription({ uuid: 'U', host: 'h.workers.dev', path: 'p', rou
 assert.equal(sub.count, 2);
 assert.equal(Buffer.from(sub.body, 'base64').toString().split('\n').length, 2);
 assert.ok(!('subscription-userinfo' in sub.headers), 'no invented byte quota');
+const empty = buildSubscription({ uuid: 'U', host: 'h.workers.dev', path: 'p', routes: [], quota: null });
+assert.equal(empty.count, 1);
+assert.ok(Buffer.from(empty.body, 'base64').toString().startsWith('vless://U@h.workers.dev:443?'));
 console.log('worker tests passed');

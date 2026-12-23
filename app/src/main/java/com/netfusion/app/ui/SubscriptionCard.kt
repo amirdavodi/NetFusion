@@ -95,26 +95,33 @@ fun SubscriptionCard(install: Install, store: Store, secrets: SecretStore, onIns
 
         val network = currentNetwork(context)
         val saved = network?.let { fromJson(store.radar(it.key)) }.orEmpty().filter { it.ip != null }
+        fun publish(renew: Boolean) {
+            busy = true; message = null; failed = false
+            scope.launch {
+                try {
+                    val routes = saved.mapIndexed { i, r -> SubRoute(r.ip!!, r.port, "NF${i + 1} ${r.ip}:${r.port} " + (if (r.pingMs >= 0) "ping${r.pingMs}ms" else "${r.ms}ms")) }
+                    val snapshot = usage?.let { quotaJson(it.used, DAILY_LIMIT, it.atIso) }
+                    val base = if (renew) install.copy(sub = "") else install
+                    val updated = withContext(Dispatchers.IO) {
+                        updateSubscription(api(), base, workerFiles(context), routes, snapshot)
+                    }
+                    store.install = updated; onInstall(updated)
+                    store.subCount = routes.size; store.subAt = System.currentTimeMillis()
+                    published = routes.size to store.subAt
+                    message = if (renew) t("New address created. The old one no longer works.", "آدرس جدید ساخته شد. آدرس قبلی دیگر کار نمی‌کند.")
+                    else t("Published ${routes.size} routes.", "${routes.size} مسیر منتشر شد.")
+                } catch (e: Exception) { failed = true; message = CloudflareApi.explain(e, fa) } finally { busy = false }
+            }
+        }
         PrimaryButton(
             if (url == null) tr("Enable subscription and publish routes", "فعال‌سازی اشتراک و انتشار مسیرها")
-            else tr("Publish my fastest routes", "انتشار سریع‌ترین مسیرها"),
+            else tr("Publish my best routes", "انتشار بهترین مسیرها"),
             enabled = !busy && saved.isNotEmpty(),
-            onClick = {
-                busy = true; message = null; failed = false
-                scope.launch {
-                    try {
-                        val routes = saved.mapIndexed { i, r -> SubRoute(r.ip!!, r.port, "NF${i + 1} ${r.ip}:${r.port} " + (if (r.pingMs >= 0) "ping${r.pingMs}ms" else "${r.ms}ms")) }
-                        val snapshot = usage?.let { quotaJson(it.used, DAILY_LIMIT, it.atIso) }
-                        val updated = withContext(Dispatchers.IO) {
-                            updateSubscription(api(), install, workerFiles(context), routes, snapshot)
-                        }
-                        store.install = updated; onInstall(updated)
-                        store.subCount = routes.size; store.subAt = System.currentTimeMillis()
-                        published = routes.size to store.subAt
-                        message = t("Published ${routes.size} routes.", "${routes.size} مسیر منتشر شد.")
-                    } catch (e: Exception) { failed = true; message = CloudflareApi.explain(e, fa) } finally { busy = false }
-                }
-            }
+            onClick = { publish(false) }
+        )
+        if (url != null) SecondaryButton(
+            tr("New subscription address (old one stops working)", "ساخت آدرس اشتراک جدید (آدرس قبلی از کار می‌افتد)"),
+            enabled = !busy, onClick = { publish(true) }
         )
         if (saved.isEmpty()) Note(tr("Run the radar first: the subscription lists the routes it measured on this network.", "اول رادار را اجرا کنید: اشتراک مسیرهایی را که روی این شبکه اندازه گرفته نشان می‌دهد."))
         if (published.second > 0) {
