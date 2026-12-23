@@ -47,4 +47,12 @@ class XrayConfigTest {
         assertEquals("block", rules.getJSONObject(1).getString("outboundTag"))
         assertEquals("443", rules.getJSONObject(1).getString("port"))
     }
+
+    @Test fun fakeDnsResolvesNamesAtTheWorkerInsteadOfThroughTheTunnel() {
+        val c = JSONObject(XrayConfig.vpn(install, Route("1.2.3.4", 443)))
+        assertEquals("fakedns", c.getJSONObject("dns").getJSONArray("servers").getString(0))
+        assertEquals("198.18.0.0/15", c.getJSONArray("fakedns").getJSONObject(0).getString("ipPool"))
+        val override = c.getJSONArray("inbounds").getJSONObject(0).getJSONObject("sniffing").getJSONArray("destOverride")
+        assertTrue((0 until override.length()).map { override.getString(it) }.containsAll(listOf("http", "tls", "fakedns")))
+    }
 }

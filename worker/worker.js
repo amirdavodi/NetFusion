@@ -6,7 +6,7 @@ import { parseVless, uuidToBytes, concat, splitFrames, frame } from './vless.js'
 
 import { buildSubscription, parseRoutes, parseQuota } from './sub.js';
 
-const VERSION = '2';
+const VERSION = '3';
 const DOH = 'https://1.1.1.1/dns-query';
 
 const json = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -58,9 +58,11 @@ function tunnel(env) {
       mode = 'tcp';
       remote = connect({ hostname: request.host, port: request.port });
       writer = remote.writable.getWriter();
-      await remote.opened;
+      // Answer at once and queue the first bytes: the socket finishes connecting in the background, which saves a
+      // round trip on every connection. A failed connect closes the tunnel through the handlers below.
       server.send(new Uint8Array([request.version, 0]));
-      if (request.payload.length) await writer.write(request.payload);
+      remote.opened.catch(shut);
+      if (request.payload.length) writer.write(request.payload).catch(shut);
       remote.readable.pipeTo(new WritableStream({
         write(chunk) { server.send(chunk); },
         close() { shut(); },

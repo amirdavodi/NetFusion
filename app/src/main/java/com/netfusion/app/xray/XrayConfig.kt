@@ -38,8 +38,11 @@ object XrayConfig {
 
     private fun common(install: Install, route: Route, inbounds: JSONArray, log: String?) = JSONObject()
         .put("log", JSONObject().put("loglevel", "warning").also { if (log != null) it.put("error", log) })
-        // DNS goes over TCP through the Worker (the Worker cannot reach Cloudflare's own addresses, so not 1.1.1.1).
-        .put("dns", JSONObject().put("servers", arr("tcp://8.8.8.8", "tcp://8.8.4.4")).put("queryStrategy", "UseIPv4"))
+        // FakeDNS: apps get a temporary address and Xray sends the site's NAME to the Worker, which resolves it itself.
+        // So lookups never cost a Worker connection and a poisoned local DNS cannot matter. Real DNS (over TCP through
+        // the Worker, not 1.1.1.1 because the Worker cannot reach Cloudflare's own addresses) is only the fallback.
+        .put("fakedns", arr(JSONObject().put("ipPool", "198.18.0.0/15").put("poolSize", 65535)))
+        .put("dns", JSONObject().put("servers", arr("fakedns", "tcp://8.8.8.8", "tcp://8.8.4.4")).put("queryStrategy", "UseIPv4"))
         .put("inbounds", inbounds)
         .put("outbounds", outbounds(install, route))
         .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", arr(
@@ -48,7 +51,7 @@ object XrayConfig {
             JSONObject().put("type", "field").put("network", "udp").put("port", "443").put("outboundTag", "block")
         )))
 
-    private fun sniffing() = JSONObject().put("enabled", true).put("destOverride", arr("http", "tls"))
+    private fun sniffing() = JSONObject().put("enabled", true).put("destOverride", arr("http", "tls", "fakedns"))
 
     /** The VPN: the TUN descriptor comes from the VpnService (XRAY_TUN_FD). */
     fun vpn(install: Install, route: Route, log: String? = null): String = common(

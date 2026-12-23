@@ -11,3 +11,7 @@
 
 ## 0.10.1
 - VPN card: "Test blocked sites" makes a real HTTPS request to 10 common sites through the VPN and shows the result or the exact error.
+
+## 0.11.0
+- FakeDNS: lookups no longer cost a Worker connection; names are resolved by the Worker (poisoned local DNS cannot matter).
+- Worker v3: replies at once and queues the first bytes (one round trip less per connection).
