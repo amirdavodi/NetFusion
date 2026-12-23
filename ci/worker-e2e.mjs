@@ -11,7 +11,8 @@ const PORT = 8788;
 const echo = net.createServer((s) => s.on('data', (d) => s.write(d))).listen(9100, '127.0.0.1');
 
 const dev = spawn('npx', ['--yes', 'wrangler@4', 'dev', 'worker/worker.js', '--port', String(PORT), '--compatibility-date', '2025-11-04',
-  '--var', `UUID:${UUID}`, '--var', `PATH_KEY:${PATH_KEY}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  '--var', `UUID:${UUID}`, '--var', `PATH_KEY:${PATH_KEY}`, '--var', 'SUB_TOKEN:subtok99',
+  '--var', 'LINKS:[{"ip":"1.2.3.4","port":443,"name":"Test"}]', '--var', 'QUOTA:{"used":10,"limit":100000,"at":"2026-12-23T08:30:00Z"}'], { stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';
 dev.stdout.on('data', (d) => (log += d));
 dev.stderr.on('data', (d) => (log += d));
@@ -43,6 +44,14 @@ try {
   assert.equal(health.app, 'netfusion-worker');
   assert.equal((await fetch(`http://127.0.0.1:${PORT}/nothing`)).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${PORT}/${PATH_KEY}`)).status, 404, 'tunnel path needs a websocket upgrade');
+
+  // subscription: right token returns base64 links + title header, wrong token is 404
+  const subRes = await fetch(`http://127.0.0.1:${PORT}/sub/subtok99`);
+  assert.equal(subRes.status, 200);
+  assert.ok(subRes.headers.get('profile-title').includes('99990 of 100000'));
+  const links = Buffer.from(await subRes.text(), 'base64').toString();
+  assert.ok(links.startsWith(`vless://${UUID}@1.2.3.4:443?`) && links.includes(`path=%2F${PATH_KEY}`) && links.endsWith('#Test'));
+  assert.equal((await fetch(`http://127.0.0.1:${PORT}/sub/wrong`)).status, 404);
 
   // tunnel: VLESS header + payload to the local echo server must come back behind the 2-byte response header
   const ws = await open('/' + PATH_KEY);

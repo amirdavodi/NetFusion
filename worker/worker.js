@@ -4,7 +4,9 @@
 import { connect } from 'cloudflare:sockets';
 import { parseVless, uuidToBytes, concat, splitFrames, frame } from './vless.js';
 
-const VERSION = '1';
+import { buildSubscription, parseRoutes, parseQuota } from './sub.js';
+
+const VERSION = '2';
 const DOH = 'https://1.1.1.1/dns-query';
 
 const json = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -13,6 +15,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health') return json({ ok: true, app: 'netfusion-worker', v: VERSION });
+    if (env.SUB_TOKEN && env.UUID && env.PATH_KEY && url.pathname === '/sub/' + env.SUB_TOKEN) {
+      const sub = buildSubscription({ uuid: env.UUID, host: url.host, path: env.PATH_KEY, routes: parseRoutes(env.LINKS), quota: parseQuota(env.QUOTA) });
+      return new Response(sub.body, { headers: sub.headers });
+    }
     if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
       if (url.pathname === '/echo') return echo();
       if (env.PATH_KEY && env.UUID && url.pathname === '/' + env.PATH_KEY) return tunnel(env);

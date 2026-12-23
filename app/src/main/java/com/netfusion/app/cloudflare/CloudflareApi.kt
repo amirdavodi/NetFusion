@@ -66,8 +66,12 @@ class CloudflareApi(
     }
 
     /** Uploads the module files and sets [secrets] as secret_text bindings in the same request. */
-    fun deploy(account: String, script: String, files: Map<String, String>, secrets: Map<String, String>) {
+    fun deploy(
+        account: String, script: String, files: Map<String, String>, secrets: Map<String, String>,
+        plain: Map<String, String> = emptyMap()
+    ) {
         val bindings = JSONArray()
+        plain.forEach { (name, value) -> bindings.put(JSONObject().put("type", "plain_text").put("name", name).put("text", value)) }
         secrets.forEach { (name, value) -> bindings.put(JSONObject().put("type", "secret_text").put("name", name).put("text", value)) }
         val metadata = JSONObject()
             .put("main_module", "worker.js")
@@ -85,6 +89,34 @@ class CloudflareApi(
         )
     }
 
+    /**
+     * Workers requests made on the whole account (the free 100,000/day limit is per account) between [since] and [until],
+     * from Cloudflare's GraphQL analytics. Needs a token with Account Analytics: Read. The figure is Cloudflare's own
+     * (analytics are sampled for very busy accounts), so show it as approximate.
+     */
+    fun requestsBetween(account: String, since: String, until: String): Long {
+        val query = "query(\$a:String!,\$s:Time!,\$u:Time!){viewer{accounts(filter:{accountTag:\$a}){" +
+            "workersInvocationsAdaptive(limit:10000,filter:{datetime_geq:\$s,datetime_leq:\$u}){sum{requests}}}}}"
+        val body = JSONObject().put("query", query)
+            .put("variables", JSONObject().put("a", account).put("s", since).put("u", until))
+        val request = Request.Builder().url("$base/graphql").header("Authorization", "Bearer $token")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrNull()
+            val errors = json?.optJSONArray("errors")
+            if (!response.isSuccessful || (errors != null && errors.length() > 0)) {
+                val message = errors?.optJSONObject(0)?.optString("message").takeUnless { it.isNullOrEmpty() } ?: "HTTP ${response.code}"
+                // Cloudflare answers 200 with "does not have access to the path" when the token lacks Analytics: Read.
+                val denied = response.code == 401 || response.code == 403 || message.contains("access", true) || message.contains("authoriz", true)
+                throw CloudflareException(if (denied) 403 else response.code, if (denied) ANALYTICS_DENIED else 0, message)
+            }
+            val rows = json?.optJSONObject("data")?.optJSONObject("viewer")?.optJSONArray("accounts")?.optJSONObject(0)
+                ?.optJSONArray("workersInvocationsAdaptive") ?: JSONArray()
+            return (0 until rows.length()).sumOf { rows.getJSONObject(it).optJSONObject("sum")?.optLong("requests") ?: 0L }
+        }
+    }
+
     fun enableWorkersDev(account: String, script: String) {
         call("POST", "/accounts/$account/workers/scripts/$script/subdomain", JSONObject().put("enabled", true).put("previews_enabled", false))
     }
@@ -94,11 +126,16 @@ class CloudflareApi(
     }
 
     companion object {
+        /** Marker code: the token works but may not read analytics. */
+        const val ANALYTICS_DENIED = -403
+
         /** A message the user can act on, for the errors people actually hit. */
         fun explain(e: Exception, persian: Boolean): String {
             fun t(en: String, fa: String) = if (persian) fa else en
             if (e is CloudflareException) {
                 return when {
+                    e.code == ANALYTICS_DENIED ->
+                        t("The token cannot read usage. In Cloudflare edit the token and add Account → Account Analytics → Read.", "توکن اجازهٔ خواندن مصرف را ندارد. در کلودفلر توکن را ویرایش کنید و Account ← Account Analytics ← Read را اضافه کنید.")
                     e.status == 401 || e.code == 1000 || e.code == 9109 ->
                         t("Cloudflare rejected the token. Create a new one and paste it again.", "کلودفلر توکن را قبول نکرد. توکن تازه بسازید و دوباره بچسبانید.")
                     e.status == 403 || e.code == 10000 ->

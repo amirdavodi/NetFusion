@@ -5,8 +5,13 @@ import java.util.Locale
 
 /** What the installer created on the user's own Cloudflare account. Nothing here leaves the phone. */
 data class Install(
-    val account: String, val script: String, val host: String, val uuid: String, val path: String
+    val account: String, val script: String, val host: String, val uuid: String, val path: String,
+    /** Secret part of the subscription address; empty until the subscription is enabled (older installs). */
+    val sub: String = ""
 ) {
+    /** The address to paste into v2box / v2rayNG, or null while the subscription is not enabled. */
+    val subUrl: String? get() = if (sub.isEmpty()) null else "https://$host/sub/$sub"
+
     /** A standard VLESS link, so the Worker can already be tried in any VLESS client. */
     val link: String get() = linkFor(null, 443)
 
@@ -27,14 +32,14 @@ class Store(context: Context) {
             val account = p.getString("i_account", null) ?: return null
             return Install(
                 account, p.getString("i_script", "")!!, p.getString("i_host", "")!!,
-                p.getString("i_uuid", "")!!, p.getString("i_path", "")!!
+                p.getString("i_uuid", "")!!, p.getString("i_path", "")!!, p.getString("i_sub", "")!!
             )
         }
         set(v) {
             val e = p.edit()
-            if (v == null) listOf("i_account", "i_script", "i_host", "i_uuid", "i_path").forEach { e.remove(it) }
+            if (v == null) listOf("i_account", "i_script", "i_host", "i_uuid", "i_path", "i_sub").forEach { e.remove(it) }
             else e.putString("i_account", v.account).putString("i_script", v.script).putString("i_host", v.host)
-                .putString("i_uuid", v.uuid).putString("i_path", v.path)
+                .putString("i_uuid", v.uuid).putString("i_path", v.path).putString("i_sub", v.sub)
             e.apply()
         }
 
@@ -49,6 +54,14 @@ class Store(context: Context) {
     var routePort: Int
         get() = p.getInt("route_port", 443)
         set(v) = p.edit().putInt("route_port", v).apply()
+    /** What was last published to the subscription: how many routes and when (epoch ms, 0 = never). */
+    var subCount: Int
+        get() = p.getInt("sub_count", 0)
+        set(v) = p.edit().putInt("sub_count", v).apply()
+    var subAt: Long
+        get() = p.getLong("sub_at", 0)
+        set(v) = p.edit().putLong("sub_at", v).apply()
+
     /** TLS fragmenting of the first packets, like the Nova clients. */
     var fragment: Boolean
         get() = p.getBoolean("fragment", true)

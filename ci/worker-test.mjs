@@ -27,4 +27,20 @@ const joined = concat(frame(new Uint8Array([1, 2, 3])), frame(new Uint8Array([4]
 const { frames, rest } = splitFrames(joined);
 assert.deepEqual(frames.map((f) => Array.from(f)), [[1, 2, 3], [4]]);
 assert.deepEqual(Array.from(rest), [0, 5, 9]);
+
+import { parseRoutes, parseQuota, vlessLink, profileTitle, buildSubscription } from '../worker/sub.js';
+assert.deepEqual(parseRoutes('not json'), []);
+assert.deepEqual(parseRoutes('{"a":1}'), []);
+const routes = parseRoutes(JSON.stringify([{ ip: '1.2.3.4', port: 443, name: 'A' }, { ip: 'evil host', port: 443 }, { ip: '1.1.1.1', port: 70000 }, { ip: '2606:4700::1', port: 2053 }]));
+assert.equal(routes.length, 2);
+assert.equal(parseQuota('{"used":10}'), null);
+const quota = parseQuota('{"used":1500,"limit":100000,"at":"2026-12-23T08:30:00Z"}');
+assert.equal(profileTitle(quota), 'NetFusion | 98500 of 100000 requests left (snapshot 2026-12-23 08:30 UTC)');
+assert.equal(profileTitle(null), 'NetFusion');
+const link = vlessLink({ uuid: 'U', host: 'h.workers.dev', path: 'p' }, routes[1]);
+assert.ok(link.startsWith('vless://U@[2606:4700::1]:2053?') && link.includes('path=%2Fp') && link.endsWith('#NF-2606%3A4700%3A%3A1-2053'));
+const sub = buildSubscription({ uuid: 'U', host: 'h.workers.dev', path: 'p', routes, quota });
+assert.equal(sub.count, 2);
+assert.equal(Buffer.from(sub.body, 'base64').toString().split('\n').length, 2);
+assert.ok(!('subscription-userinfo' in sub.headers), 'no invented byte quota');
 console.log('worker tests passed');

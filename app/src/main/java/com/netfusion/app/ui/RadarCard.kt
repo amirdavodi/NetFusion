@@ -24,7 +24,7 @@ private fun toJson(list: List<Probe>) = JSONArray().also { a ->
     list.forEach { a.put(JSONObject().put("ip", it.ip ?: JSONObject.NULL).put("port", it.port).put("ms", it.ms).put("sent", it.sent)) }
 }.toString()
 
-private fun fromJson(text: String?): List<Probe> = runCatching {
+internal fun fromJson(text: String?): List<Probe> = runCatching {
     val a = JSONArray(text ?: return emptyList())
     (0 until a.length()).map { a.getJSONObject(it) }.map {
         Probe(if (it.isNull("ip")) null else it.getString("ip"), it.getInt("port"), it.getInt("sent"), it.getInt("sent"), it.getLong("ms"), null)

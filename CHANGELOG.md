@@ -4,3 +4,7 @@
 - New direction: the app installs a private VLESS-over-WebSocket Worker on the user's own Cloudflare account with the
   user's own API token (kept encrypted in the Android Keystore), then checks it can be reached from the phone.
 - The bonding server, Reality and account code were removed; they stay in the git branch `bonding-final`.
+
+## 0.10.0
+- Worker v2: private subscription address `/sub/<token>` (base64 VLESS links, profile title with a usage snapshot).
+- App: Subscription card (copy address, publish the radar's fastest routes, daily request usage from Cloudflare analytics).

@@ -156,6 +156,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
         }
 
         install?.let { VpnCard(it, store) }
+        install?.let { SubscriptionCard(it, store, secrets) { updated -> install = updated } }
         install?.let { RadarCard(it, store) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

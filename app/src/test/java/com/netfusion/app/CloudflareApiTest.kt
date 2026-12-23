@@ -91,4 +91,35 @@ class CloudflareApiTest {
         assertEquals("HTTP 522", result)
         assertEquals("", waitUntilReachable("h", 3, { null }))
     }
+
+    @Test fun usageSumsRequestsAndSendsAccountAndTimes() {
+        server.enqueue(MockResponse().setBody("""{"data":{"viewer":{"accounts":[{"workersInvocationsAdaptive":[{"sum":{"requests":40}},{"sum":{"requests":2}}]}]}},"errors":null}"""))
+        assertEquals(42L, api.requestsBetween("acc", "2026-12-23T00:00:00Z", "2026-12-23T08:00:00Z"))
+        val request = server.takeRequest()
+        assertEquals("/client/v4/graphql", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("workersInvocationsAdaptive") && body.contains("2026-12-23T08:00:00Z") && body.contains("\"a\":\"acc\""))
+    }
+
+    @Test fun usageWithoutAnalyticsPermissionSaysWhichPermission() {
+        server.enqueue(MockResponse().setBody("""{"data":null,"errors":[{"message":"zone '' does not have access to the path"}]}"""))
+        val e = runCatching { api.requestsBetween("acc", "a", "b") }.exceptionOrNull() as CloudflareException
+        assertEquals(CloudflareApi.ANALYTICS_DENIED, e.code)
+        assertTrue(CloudflareApi.explain(e, false).contains("Account Analytics"))
+    }
+
+    @Test fun updatingTheSubscriptionResendsSecretsAndPublishesRoutes() {
+        server.enqueue(ok("{}")); server.enqueue(ok("{}"))
+        val old = Install("acc", "nf-x", "nf-x.me.workers.dev", "uuid-1", "path1")
+        val updated = updateSubscription(api, old, mapOf("worker.js" to "x", "sub.js" to "y"), listOf(SubRoute("1.2.3.4", 443, "NF1")), quotaJson(5, 100000, "2026-12-23T08:00:00Z"))
+        assertEquals(24, updated.sub.length)
+        assertEquals("https://nf-x.me.workers.dev/sub/${updated.sub}", updated.subUrl)
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("\"name\":\"SUB_TOKEN\"") && body.contains("\"name\":\"UUID\"") && body.contains("\"name\":\"PATH_KEY\""))
+        assertTrue(body.contains("\"type\":\"plain_text\"") && body.contains("1.2.3.4") && body.contains("filename=\"sub.js\""))
+        assertTrue(server.takeRequest().path!!.endsWith("/subdomain"))
+        // an install that already has a subscription keeps its address
+        server.enqueue(ok("{}")); server.enqueue(ok("{}"))
+        assertEquals(updated.sub, updateSubscription(api, updated, mapOf("worker.js" to "x"), emptyList(), null).sub)
+    }
 }
