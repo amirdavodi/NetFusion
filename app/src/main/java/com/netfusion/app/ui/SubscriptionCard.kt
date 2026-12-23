@@ -30,7 +30,7 @@ data class Usage(val used: Long, val atIso: String)
 fun readUsage(api: CloudflareApi, account: String, now: Instant = Instant.now()): Usage {
     val start = ZonedDateTime.ofInstant(now, ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant()
     val fmt = DateTimeFormatter.ISO_INSTANT
-    return Usage(api.requestsBetween(account, fmt.format(start), fmt.format(now)), fmt.format(now.withNano(0)))
+    return Usage(api.requestsBetween(account, fmt.format(start), fmt.format(now)), fmt.format(now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)))
 }
 
 /**
