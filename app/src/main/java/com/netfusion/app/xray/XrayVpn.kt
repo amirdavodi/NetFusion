@@ -70,7 +70,7 @@ class XrayVpn : VpnService() {
         repeat(2) {
             val t0 = System.nanoTime()
             try {
-                client.newCall(Request.Builder().url("http://connectivitycheck.gstatic.com/generate_204").build()).execute().use {
+                client.newCall(Request.Builder().url("https://connectivitycheck.gstatic.com/generate_204").build()).execute().use {
                     if (it.code == 204) return (System.nanoTime() - t0) / 1_000_000 to null
                     error = "HTTP ${it.code}"
                 }
