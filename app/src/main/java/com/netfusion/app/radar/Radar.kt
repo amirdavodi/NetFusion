@@ -55,17 +55,24 @@ object CloudflareRanges {
 }
 
 /** One measured route. [ip] null means "whatever DNS says" (the phone's default way to reach the Worker). */
-data class Probe(val ip: String?, val port: Int, val sent: Int, val acked: Int, val ms: Long, val error: String?) {
+data class Probe(
+    val ip: String?, val port: Int, val sent: Int, val acked: Int, val ms: Long, val error: String?,
+    /** Round trip to the Worker over this route in ms (5 tiny messages, time to the first acknowledgement); -1 = unknown. */
+    val pingMs: Long = -1
+) {
     /** Everything sent was acknowledged: uploads really get through on this route. */
     val ok get() = error == null && acked >= sent
     /** Measured upload speed in kilobytes per second, or null when the route did not finish. */
-    val kBps: Double? get() = if (ok && ms > 0) sent * PAYLOAD / 1000.0 / (ms / 1000.0) else null
+    val kBps: Double? get() = if (ok && ms > 0) (sent - PING_MESSAGES) * PAYLOAD / 1000.0 / (ms / 1000.0) else null
 
-    companion object { const val PAYLOAD = 1200 }
+    /** Lower is better: the 400-message upload time plus three times the ping, so a fast route with a bad ping does not win. */
+    val score get() = ms + 3 * maxOf(pingMs, 0)
+
+    companion object { const val PAYLOAD = 1200; const val PING_MESSAGES = 5 }
 }
 
-/** Fastest first; routes that did not carry everything are dropped. */
-fun rank(results: List<Probe>, limit: Int = 20): List<Probe> = results.filter { it.ok }.sortedBy { it.ms }.take(limit)
+/** Best first by [Probe.score] (speed and ping together); routes that did not carry everything are dropped. */
+fun rank(results: List<Probe>, limit: Int = 20): List<Probe> = results.filter { it.ok }.sortedBy { it.score }.take(limit)
 
 object Prober {
     private val number = Regex("\"n\"\\s*:\\s*(\\d+)")
@@ -92,28 +99,38 @@ object Prober {
         val finished = CountDownLatch(1)
         val failure = arrayOfNulls<String>(1)
         val doneAt = AtomicLong()
+        val pinged = CountDownLatch(1)
         val url = "$scheme://$host:$port/echo"
         val socket = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = opened.countDown()
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val n = number.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: return
                 if (n > acked.get()) acked.set(n)
+                if (n >= Probe.PING_MESSAGES) pinged.countDown()
                 if (n >= messages) { doneAt.set(System.nanoTime()); finished.countDown() }
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finished.countDown()
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 failure[0] = if (response != null) "HTTP ${response.code}" else (t.message ?: t.javaClass.simpleName)
-                opened.countDown(); finished.countDown()
+                opened.countDown(); pinged.countDown(); finished.countDown()
             }
         })
         try {
             if (!opened.await(5, TimeUnit.SECONDS) || failure[0] != null) {
                 return Probe(ip, port, messages, 0, 0, failure[0] ?: "no connection")
             }
+            // Ping first: five tiny messages, and the time until the Worker acknowledges them is one round trip.
+            val tiny = ByteArray(32).toByteString()
+            val pingStart = System.nanoTime()
+            repeat(Probe.PING_MESSAGES) { socket.send(tiny) }
+            if (!pinged.await(4, TimeUnit.SECONDS) || failure[0] != null) {
+                return Probe(ip, port, messages, acked.get(), 0, failure[0] ?: "no reply")
+            }
+            val pingMs = (System.nanoTime() - pingStart) / 1_000_000
             val data = ByteArray(Probe.PAYLOAD) { (it * 31).toByte() }.toByteString()
             val start = System.nanoTime()
             val deadline = start + timeoutMs * 1_000_000
-            var sent = 0
+            var sent = Probe.PING_MESSAGES
             while (sent < messages && System.nanoTime() < deadline && failure[0] == null) {
                 if (socket.queueSize() > 200_000) { Thread.sleep(2); continue }
                 if (!socket.send(data)) break
@@ -121,7 +138,7 @@ object Prober {
             }
             finished.await(maxOf(1, (deadline - System.nanoTime()) / 1_000_000), TimeUnit.MILLISECONDS)
             val end = if (doneAt.get() > 0) doneAt.get() else System.nanoTime()
-            return Probe(ip, port, messages, acked.get(), (end - start) / 1_000_000, failure[0])
+            return Probe(ip, port, messages, acked.get(), (end - start) / 1_000_000, failure[0], pingMs)
         } finally {
             socket.cancel()
             http.dispatcher.executorService.shutdown()

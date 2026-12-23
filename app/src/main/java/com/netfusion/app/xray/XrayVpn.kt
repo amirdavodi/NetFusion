@@ -42,7 +42,11 @@ class XrayVpn : VpnService() {
         val store = Store(this)
         val install = store.install
         if (install == null) return fail("no Worker is installed")
-        val route = Route(store.routeIp, store.routePort, store.fragment)
+        // Use the best route measured on the network the phone is on right now (Wi-Fi, or this SIM's operator).
+        // Without a scan for it, fall back to the route chosen by hand.
+        val bestHere = com.netfusion.app.radar.currentNetwork(this)
+            ?.let { com.netfusion.app.ui.fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
+        val route = if (bestHere != null) Route(bestHere.ip, bestHere.port, store.fragment) else Route(store.routeIp, store.routePort, store.fragment)
         try {
             // Resolve the Worker's name now, before the VPN exists: afterwards Xray's own DNS would need the tunnel.
             val address = route.ip ?: java.net.InetAddress.getByName(install.host).hostAddress

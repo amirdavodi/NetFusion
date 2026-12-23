@@ -103,7 +103,7 @@ fun SubscriptionCard(install: Install, store: Store, secrets: SecretStore, onIns
                 busy = true; message = null; failed = false
                 scope.launch {
                     try {
-                        val routes = saved.mapIndexed { i, r -> SubRoute(r.ip!!, r.port, "NF${i + 1} ${r.ip}:${r.port} ${r.ms}ms") }
+                        val routes = saved.mapIndexed { i, r -> SubRoute(r.ip!!, r.port, "NF${i + 1} ${r.ip}:${r.port} " + (if (r.pingMs >= 0) "ping${r.pingMs}ms" else "${r.ms}ms")) }
                         val snapshot = usage?.let { quotaJson(it.used, DAILY_LIMIT, it.atIso) }
                         val updated = withContext(Dispatchers.IO) {
                             updateSubscription(api(), install, workerFiles(context), routes, snapshot)

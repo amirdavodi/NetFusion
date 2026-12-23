@@ -15,3 +15,8 @@
 ## 0.11.0
 - FakeDNS: lookups no longer cost a Worker connection; names are resolved by the Worker (poisoned local DNS cannot matter).
 - Worker v3: replies at once and queues the first bytes (one round trip less per connection).
+
+## 0.12.0
+- Radar measures ping on every route and ranks by speed and ping together; the list shows both.
+- The VPN uses the best saved route for the network the phone is on right now (Wi-Fi or this SIM's operator).
+- Subscription entries carry the measured ping in their names.

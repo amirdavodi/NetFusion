@@ -21,13 +21,13 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 private fun toJson(list: List<Probe>) = JSONArray().also { a ->
-    list.forEach { a.put(JSONObject().put("ip", it.ip ?: JSONObject.NULL).put("port", it.port).put("ms", it.ms).put("sent", it.sent)) }
+    list.forEach { a.put(JSONObject().put("ip", it.ip ?: JSONObject.NULL).put("port", it.port).put("ms", it.ms).put("sent", it.sent).put("ping", it.pingMs)) }
 }.toString()
 
 internal fun fromJson(text: String?): List<Probe> = runCatching {
     val a = JSONArray(text ?: return emptyList())
     (0 until a.length()).map { a.getJSONObject(it) }.map {
-        Probe(if (it.isNull("ip")) null else it.getString("ip"), it.getInt("port"), it.getInt("sent"), it.getInt("sent"), it.getLong("ms"), null)
+        Probe(if (it.isNull("ip")) null else it.getString("ip"), it.getInt("port"), it.getInt("sent"), it.getInt("sent"), it.getLong("ms"), null, it.optLong("ping", -1))
     }
 }.getOrDefault(emptyList())
 
@@ -94,7 +94,7 @@ fun RadarCard(install: Install, store: Store) {
                         val top = rank(results, 20)
                         if (top.isNotEmpty() && now != null) {
                             store.setRadar(now.key, toJson(top)); best = top
-                            // The fastest measured route becomes the one the VPN uses.
+                            // The best measured route (speed and ping together) becomes the one the VPN uses.
                             store.routeIp = top[0].ip; store.routePort = top[0].port; selected = top[0].ip to top[0].port
                         }
                         else if (!cancel.get()) message = t(
@@ -115,13 +115,13 @@ fun RadarCard(install: Install, store: Store) {
     }
 
     if (best.isNotEmpty()) Card(highlight = true) {
-        Title(tr("Your ${best.size} fastest routes", "${best.size} مسیر سریع شما"))
+        Title(tr("Your ${best.size} best routes (speed + ping)", "${best.size} مسیر برتر شما (سرعت + پینگ)"))
         Note(tr("Measured on ${info?.label ?: "this network"}. Each row is a subscription link you can copy.", "اندازه‌گیری روی ${info?.label ?: "این شبکه"}. هر ردیف یک لینک اشتراک است که می‌توانید کپی کنید."))
         best.forEachIndexed { i, r ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("${i + 1}. ${r.ip ?: tr("system DNS", "DNS سیستم")}:${r.port}", color = White)
-                    Note("${r.ms} ms · ${num(r.kBps, 0)} KB/s")
+                    Note((if (r.pingMs >= 0) "${tr("ping", "پینگ")} ${r.pingMs} ms · " else "") + "${num(r.kBps, 0)} KB/s · ${r.ms} ms")
                 }
                 Row {
                     TextButton(onClick = { store.routeIp = r.ip; store.routePort = r.port; selected = r.ip to r.port }) {

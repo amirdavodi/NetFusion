@@ -71,7 +71,7 @@ class RadarTest {
         )
         assertEquals(listOf("3.3.3.3", "1.1.1.1"), rank(list).map { it.ip })
         assertEquals(1, rank(list, 1).size)
-        assertEquals(400 * 1200 / 1000.0 / 0.3, list[2].kBps!!, 0.001)
+        assertEquals(395 * 1200 / 1000.0 / 0.3, list[2].kBps!!, 0.001)
     }
 
     @Test fun scanFindsTheWorkingAddressAndPort() {
@@ -86,5 +86,21 @@ class RadarTest {
         echo(stopAfter = 10)
         val results = Radar.scan("worker.test", null, scheme = "http", candidates = listOf("127.0.0.1"), ports = listOf(server.port), firstPort = server.port)
         assertTrue(results.isEmpty())
+    }
+
+    @Test fun rankWeighsPingAndSpeedTogether() {
+        val list = listOf(
+            Probe("1.1.1.1", 443, 400, 400, 600, null, pingMs = 900),   // fast upload, terrible ping: score 3300
+            Probe("2.2.2.2", 443, 400, 400, 800, null, pingMs = 80),    // slightly slower, great ping: score 1040
+            Probe("3.3.3.3", 443, 400, 400, 700, null, pingMs = 300)    // score 1600
+        )
+        assertEquals(listOf("2.2.2.2", "3.3.3.3", "1.1.1.1"), rank(list).map { it.ip })
+    }
+
+    @Test fun probeMeasuresPing() {
+        echo()
+        val r = Prober.probe("worker.test", "127.0.0.1", server.port, null, 100, scheme = "http")
+        assertTrue(r.error, r.ok)
+        assertTrue(r.pingMs >= 0)
     }
 }

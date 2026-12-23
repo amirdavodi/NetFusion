@@ -12,8 +12,8 @@ android {
         applicationId = "com.netfusion.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.11.0"
+        versionCode = 28
+        versionName = "0.12.0"
     }
 
     compileOptions {
