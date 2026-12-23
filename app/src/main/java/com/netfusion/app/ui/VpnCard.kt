@@ -12,7 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.netfusion.app.data.Install
 import com.netfusion.app.data.Store
+import com.netfusion.app.xray.SiteResult
 import com.netfusion.app.xray.VpnState
+import com.netfusion.app.xray.runSiteTests
+import kotlinx.coroutines.launch
 import com.netfusion.app.xray.XrayVpn
 
 @Composable
@@ -20,6 +23,9 @@ fun VpnCard(install: Install, store: Store) {
     val context = LocalContext.current
     var fragment by remember { mutableStateOf(store.fragment) }
     val status = VpnState.status
+    val scope = rememberCoroutineScope()
+    var siteResults by remember { mutableStateOf<List<SiteResult>?>(null) }
+    var testing by remember { mutableStateOf(false) }
 
     fun begin() = context.startForegroundService(Intent(context, XrayVpn::class.java))
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -49,6 +55,19 @@ fun VpnCard(install: Install, store: Store) {
             "on" -> Text(tr("Connected. A test request through the Worker took ${VpnState.checkMs} ms.", "وصل شد. یک درخواست آزمایشی از طریق Worker ${VpnState.checkMs} میلی‌ثانیه طول کشید."), color = Green)
             "failed" -> Text(tr("Could not connect: ", "وصل نشد: ") + VpnState.detail, color = Red)
             else -> {}
+        }
+        if (status == "on") {
+            SecondaryButton(
+                if (testing) tr("Testing sites…", "در حال تست سایت‌ها…") else tr("Test blocked sites through the VPN", "تست سایت‌های فیلترشده از طریق VPN"),
+                enabled = !testing,
+                onClick = { testing = true; scope.launch { siteResults = runSiteTests(); testing = false } }
+            )
+            siteResults?.forEach { r ->
+                Text(
+                    (if (r.reachable) "✓ " else "✗ ") + r.host + " — " + (if (r.reachable) "HTTP ${r.code}, ${r.ms} ms" else r.error),
+                    color = if (r.reachable) Green else Red
+                )
+            }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = fragment, onCheckedChange = { fragment = it; store.fragment = it }, enabled = !on)

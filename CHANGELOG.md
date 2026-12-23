@@ -8,3 +8,6 @@
 ## 0.10.0
 - Worker v2: private subscription address `/sub/<token>` (base64 VLESS links, profile title with a usage snapshot).
 - App: Subscription card (copy address, publish the radar's fastest routes, daily request usage from Cloudflare analytics).
+
+## 0.10.1
+- VPN card: "Test blocked sites" makes a real HTTPS request to 10 common sites through the VPN and shows the result or the exact error.
