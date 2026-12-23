@@ -46,6 +46,7 @@ fun RadarCard(install: Install, store: Store) {
     var info by remember { mutableStateOf(currentNetwork(context)) }
     var best by remember { mutableStateOf(fromJson(info?.let { store.radar(it.key) })) }
     var message by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(store.routeIp to store.routePort) }
     val cancel = remember { AtomicBoolean(false) }
     val fa = LocalPersian.current
     fun t(en: String, fa2: String) = if (fa) fa2 else en
@@ -118,7 +119,12 @@ fun RadarCard(install: Install, store: Store) {
                     Text("${i + 1}. ${r.ip ?: tr("system DNS", "DNS سیستم")}:${r.port}", color = White)
                     Note("${r.ms} ms · ${num(r.kBps, 0)} KB/s")
                 }
-                TextButton(onClick = { copy(context, install.linkFor(r.ip, r.port)) }) { Text(tr("Copy", "کپی")) }
+                Row {
+                    TextButton(onClick = { store.routeIp = r.ip; store.routePort = r.port; selected = r.ip to r.port }) {
+                        Text(if (selected == (r.ip to r.port)) tr("In use", "در استفاده") else tr("Use", "استفاده"))
+                    }
+                    TextButton(onClick = { copy(context, install.linkFor(r.ip, r.port)) }) { Text(tr("Copy", "کپی")) }
+                }
             }
         }
         SecondaryButton(tr("Copy all links", "کپی همهٔ لینک‌ها"), onClick = {

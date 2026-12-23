@@ -41,4 +41,16 @@ class Store(context: Context) {
     /** The radar's measured routes for one network (Wi-Fi, or one mobile operator), as JSON. */
     fun radar(key: String): String? = p.getString("radar_$key", null)
     fun setRadar(key: String, json: String) = p.edit().putString("radar_$key", json).apply()
+
+    /** The route the VPN uses: a Cloudflare address picked by the radar (null: by name) and its port. */
+    var routeIp: String?
+        get() = p.getString("route_ip", null)
+        set(v) = p.edit().apply { if (v == null) remove("route_ip") else putString("route_ip", v) }.apply()
+    var routePort: Int
+        get() = p.getInt("route_port", 443)
+        set(v) = p.edit().putInt("route_port", v).apply()
+    /** TLS fragmenting of the first packets, like the Nova clients. */
+    var fragment: Boolean
+        get() = p.getBoolean("fragment", true)
+        set(v) = p.edit().putBoolean("fragment", v).apply()
 }
