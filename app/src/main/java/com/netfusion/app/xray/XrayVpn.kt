@@ -59,19 +59,24 @@ class XrayVpn : VpnService() {
             return fail(e.message ?: e.javaClass.simpleName)
         }
         // A real end-to-end check: this request leaves the phone through the VPN, the Worker and back.
-        val ms = withContext(Dispatchers.IO) { selfTest() }
-        if (ms == null) fail(lastLog() ?: "the Worker did not carry the test request")
+        val (ms, error) = withContext(Dispatchers.IO) { selfTest() }
+        if (ms == null) fail("the test request through the Worker failed: $error" + (lastLog()?.let { " [xray: $it]" } ?: ""))
         else { VpnState.checkMs = ms; VpnState.status = "on"; VpnState.detail = "" }
     }
 
-    private fun selfTest(): Long? {
+    private fun selfTest(): Pair<Long?, String?> {
         val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+        var error: String? = null
         repeat(2) {
             val t0 = System.nanoTime()
-            val ok = runCatching { client.newCall(Request.Builder().url("http://connectivitycheck.gstatic.com/generate_204").build()).execute().use { it.code == 204 } }.getOrDefault(false)
-            if (ok) return (System.nanoTime() - t0) / 1_000_000
+            try {
+                client.newCall(Request.Builder().url("http://connectivitycheck.gstatic.com/generate_204").build()).execute().use {
+                    if (it.code == 204) return (System.nanoTime() - t0) / 1_000_000 to null
+                    error = "HTTP ${it.code}"
+                }
+            } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
         }
-        return null
+        return null to error
     }
 
     private fun lastLog() = runCatching { File(filesDir, "xray.log").readLines().takeLast(3).joinToString(" | ").take(300) }.getOrNull()?.ifBlank { null }

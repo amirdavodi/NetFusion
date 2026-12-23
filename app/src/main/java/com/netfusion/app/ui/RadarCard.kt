@@ -92,7 +92,11 @@ fun RadarCard(install: Install, store: Store) {
                             Radar.scan(install.host, now?.network, onProgress = { progress = it }, cancelled = { cancel.get() })
                         }
                         val top = rank(results, 20)
-                        if (top.isNotEmpty() && now != null) { store.setRadar(now.key, toJson(top)); best = top }
+                        if (top.isNotEmpty() && now != null) {
+                            store.setRadar(now.key, toJson(top)); best = top
+                            // The fastest measured route becomes the one the VPN uses.
+                            store.routeIp = top[0].ip; store.routePort = top[0].port; selected = top[0].ip to top[0].port
+                        }
                         else if (!cancel.get()) message = t(
                             "No route carried the upload on this network. The Worker cannot be used here.",
                             "هیچ مسیری روی این شبکه آپلود را نرساند. Worker روی این شبکه قابل استفاده نیست."
