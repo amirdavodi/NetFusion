@@ -66,4 +66,25 @@ class Store(context: Context) {
     var fragment: Boolean
         get() = p.getBoolean("fragment", true)
         set(v) = p.edit().putBoolean("fragment", v).apply()
+
+    /** Upstream DNS servers Xray uses behind FakeDNS (reached through the Worker over TCP). */
+    var dns1: String
+        get() = p.getString("dns1", "8.8.8.8")!!
+        set(v) = p.edit().putString("dns1", v).apply()
+    var dns2: String
+        get() = p.getString("dns2", "8.8.4.4")!!
+        set(v) = p.edit().putString("dns2", v).apply()
+
+    /** Split tunneling: "off", "exclude" (selected apps bypass the VPN) or "only" (only selected apps use it). */
+    var splitMode: String
+        get() = p.getString("split_mode", "off")!!
+        set(v) = p.edit().putString("split_mode", v).apply()
+    var splitApps: Set<String>
+        get() = p.getStringSet("split_apps", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("split_apps", v).apply()
+
+    /** Turn the VPN on by itself when the app opens (only once the system VPN permission was already granted). */
+    var autoConnect: Boolean
+        get() = p.getBoolean("auto_connect", false)
+        set(v) = p.edit().putBoolean("auto_connect", v).apply()
 }

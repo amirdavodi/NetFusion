@@ -12,6 +12,7 @@ data class Route(val ip: String?, val port: Int = 443, val fragment: Boolean = t
  * Like the Nova clients it uses a Chrome TLS fingerprint and (optionally) fragments the TLS hello.
  */
 object XrayConfig {
+    val DEFAULT_DNS = listOf("8.8.8.8", "8.8.4.4")
     private fun arr(vararg items: Any) = JSONArray().also { a -> items.forEach { a.put(it) } }
 
     private fun proxy(install: Install, route: Route): JSONObject {
@@ -36,13 +37,13 @@ object XrayConfig {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
     }
 
-    private fun common(install: Install, route: Route, inbounds: JSONArray, log: String?) = JSONObject()
+    private fun common(install: Install, route: Route, inbounds: JSONArray, log: String?, dns: List<String> = DEFAULT_DNS) = JSONObject()
         .put("log", JSONObject().put("loglevel", "warning").also { if (log != null) it.put("error", log) })
         // FakeDNS: apps get a temporary address and Xray sends the site's NAME to the Worker, which resolves it itself.
         // So lookups never cost a Worker connection and a poisoned local DNS cannot matter. Real DNS (over TCP through
         // the Worker, not 1.1.1.1 because the Worker cannot reach Cloudflare's own addresses) is only the fallback.
         .put("fakedns", arr(JSONObject().put("ipPool", "198.18.0.0/15").put("poolSize", 65535)))
-        .put("dns", JSONObject().put("servers", arr("fakedns", "tcp://8.8.8.8", "tcp://8.8.4.4")).put("queryStrategy", "UseIPv4"))
+        .put("dns", JSONObject().put("servers", JSONArray().put("fakedns").also { a -> dns.forEach { a.put("tcp://$it") } }).put("queryStrategy", "UseIPv4"))
         .put("inbounds", inbounds)
         .put("outbounds", outbounds(install, route))
         .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", arr(
@@ -54,12 +55,12 @@ object XrayConfig {
     private fun sniffing() = JSONObject().put("enabled", true).put("destOverride", arr("http", "tls", "fakedns"))
 
     /** The VPN: the TUN descriptor comes from the VpnService (XRAY_TUN_FD). */
-    fun vpn(install: Install, route: Route, log: String? = null): String = common(
+    fun vpn(install: Install, route: Route, log: String? = null, dns: List<String> = DEFAULT_DNS): String = common(
         install, route,
         arr(
             JSONObject().put("tag", "tun").put("port", 0).put("protocol", "tun")
                 .put("settings", JSONObject().put("name", "xray0").put("mtu", 1500)).put("sniffing", sniffing())
-        ), log
+        ), log, dns
     ).toString()
 
     /** Only the local SOCKS port: used to measure a route without starting the VPN. */

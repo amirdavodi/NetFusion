@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 private data class ProgressLine(val step: Step, val state: Boolean?, val detail: String)
 
 @Composable
-fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage: (Boolean) -> Unit) {
+fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage: (Boolean) -> Unit, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf("") }
@@ -95,6 +95,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
                                 secrets.put("token", token)
                                 store.install = result
                                 install = result
+                                onChanged()
                                 token = ""
                             } catch (e: Exception) {
                                 error = CloudflareApi.explain(e, persian)
@@ -147,7 +148,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
                         try {
                             val saved = secrets.get("token") ?: throw IllegalStateException(tokenGone)
                             withContext(Dispatchers.IO) { CloudflareApi(saved).delete(current.account, current.script) }
-                            secrets.remove("token"); store.install = null; install = null; lines = emptyList()
+                            secrets.remove("token"); store.install = null; install = null; lines = emptyList(); onChanged()
                         } catch (e: Exception) { error = CloudflareApi.explain(e, persian) } finally { busy = false }
                     }
                 })
@@ -155,7 +156,6 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
             }
         }
 
-        install?.let { VpnCard(it, store) }
         install?.let { SubscriptionCard(it, store, secrets) { updated -> install = updated } }
         install?.let { RadarCard(it, store) }
 

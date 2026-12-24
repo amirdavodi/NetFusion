@@ -24,6 +24,9 @@ object VpnState {
     var status by mutableStateOf("off")      // off, starting, on, failed
     var detail by mutableStateOf("")
     var checkMs by mutableStateOf<Long?>(null)
+    /** The route in use ("ip:port") and the network it was chosen for, shown on the home screen. */
+    var route by mutableStateOf("")
+    var network by mutableStateOf("")
 }
 
 class XrayVpn : VpnService() {
@@ -51,14 +54,27 @@ class XrayVpn : VpnService() {
             // Resolve the Worker's name now, before the VPN exists: afterwards Xray's own DNS would need the tunnel.
             val address = route.ip ?: java.net.InetAddress.getByName(install.host).hostAddress
             val resolved = route.copy(ip = address)
-            val builder = Builder().setSession("NetFusion").setMtu(1500).addAddress("172.19.0.1", 30)
-                .addRoute("0.0.0.0", 0).addDnsServer("8.8.8.8").addDnsServer("8.8.4.4")
+            val dns = listOf(store.dns1, store.dns2).filter { com.netfusion.app.data.dnsProblem(it) == null }.ifEmpty { XrayConfig.DEFAULT_DNS }
+            val builder = Builder().setSession("NetFusion").setMtu(1500).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0)
+            dns.forEach { builder.addDnsServer(it) }
+            // Split tunneling. The app itself always stays inside the VPN so its own connection test is honest.
+            val chosen = store.splitApps.filter { it != packageName }
+            // An app that was uninstalled since it was chosen is skipped, not fatal.
+            when {
+                store.splitMode == "exclude" -> chosen.forEach { runCatching { builder.addDisallowedApplication(it) } }
+                store.splitMode == "only" && chosen.isNotEmpty() -> {
+                    builder.addAllowedApplication(packageName)
+                    chosen.forEach { runCatching { builder.addAllowedApplication(it) } }
+                }
+            }
+            VpnState.route = "${resolved.ip}:${resolved.port}"
+            VpnState.network = com.netfusion.app.radar.currentNetwork(this)?.label.orEmpty()
             val pfd = builder.establish() ?: return fail("the system refused the VPN")
             tun = pfd
             val log = File(filesDir, "xray.log").also { it.delete() }.absolutePath
             // Xray's own sockets must stay outside the VPN, or they would loop into it.
             val protector = object : Protector { override fun protect(fd: Long) = this@XrayVpn.protect(fd.toInt()) }
-            Nfxray.start(XrayConfig.vpn(install, resolved, log), pfd.fd.toLong(), protector)
+            Nfxray.start(XrayConfig.vpn(install, resolved, log, dns), pfd.fd.toLong(), protector)
         } catch (e: Exception) {
             return fail(e.message ?: e.javaClass.simpleName)
         }

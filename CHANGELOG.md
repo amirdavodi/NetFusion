@@ -24,3 +24,8 @@
 ## 0.12.1
 - Subscription is never empty: before any routes are published it offers the Worker's own address.
 - Subscription card: button to create a new subscription address (the old one stops working).
+
+## 0.13.0
+- New home screen: one big connect button, route chosen automatically for the network in use.
+- Bottom tabs: Home, Routes (Worker, subscription, radar), Settings.
+- Settings: auto-connect, TLS fragment, custom DNS (validated), split tunneling (bypass or only selected apps), link to the system kill switch.

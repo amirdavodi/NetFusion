@@ -55,4 +55,10 @@ class XrayConfigTest {
         val override = c.getJSONArray("inbounds").getJSONObject(0).getJSONObject("sniffing").getJSONArray("destOverride")
         assertTrue((0 until override.length()).map { override.getString(it) }.containsAll(listOf("http", "tls", "fakedns")))
     }
+
+    @Test fun customDnsServersBecomeTheUpstreamAfterFakeDns() {
+        val c = JSONObject(XrayConfig.vpn(install, Route("1.2.3.4", 443), null, listOf("9.9.9.9", "94.140.14.14")))
+        val servers = c.getJSONObject("dns").getJSONArray("servers")
+        assertEquals(listOf("fakedns", "tcp://9.9.9.9", "tcp://94.140.14.14"), (0 until servers.length()).map { servers.getString(it) })
+    }
 }
