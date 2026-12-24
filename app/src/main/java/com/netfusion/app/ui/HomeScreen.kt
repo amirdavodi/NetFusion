@@ -26,7 +26,9 @@ import com.netfusion.app.radar.currentNetwork
 import com.netfusion.app.xray.SiteResult
 import com.netfusion.app.xray.VpnState
 import com.netfusion.app.xray.XrayVpn
+import com.netfusion.app.xray.SpeedResult
 import com.netfusion.app.xray.runSiteTests
+import com.netfusion.app.xray.runSpeedTest
 import kotlinx.coroutines.launch
 
 private var autoTried = false
@@ -39,6 +41,8 @@ fun HomeScreen(install: Install, store: Store, goRoutes: () -> Unit) {
     val status = VpnState.status
     var sites by remember { mutableStateOf<List<SiteResult>?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf<SpeedResult?>(null) }
+    var measuring by remember { mutableStateOf(false) }
 
     fun begin() = context.startForegroundService(Intent(context, XrayVpn::class.java))
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -111,6 +115,22 @@ fun HomeScreen(install: Install, store: Store, goRoutes: () -> Unit) {
         }
 
         if (status == "on") {
+            SecondaryButton(
+                if (measuring) tr("Measuring…", "در حال اندازه‌گیری…") else tr("Speed test", "تست سرعت"),
+                enabled = !measuring, onClick = { measuring = true; scope.launch { speed = runSpeedTest(); measuring = false } }
+            )
+            speed?.let { r ->
+                val setup = r.medianSetup
+                Text(
+                    tr("New connection: ", "اتصال تازه: ") + (if (setup != null) "$setup ms (${r.setupMs.minOrNull()}–${r.setupMs.maxOrNull()})" else "N/A") +
+                        (if (r.setupErrors > 0) "  ·  ${r.setupErrors}/5 " + tr("failed", "ناموفق") else ""),
+                    color = White, fontSize = 13.sp
+                )
+                Text(
+                    tr("Download: ", "دانلود: ") + (if (r.downMBps != null) "${num(r.downMBps, 2)} MB/s (${num(r.downBytes / 1e6, 1)} MB, ${num(r.downSeconds, 1)} s)" else "N/A — ${r.downError}"),
+                    color = White, fontSize = 13.sp
+                )
+            }
             SecondaryButton(
                 if (testing) tr("Testing sites…", "در حال تست سایت‌ها…") else tr("Test blocked sites", "تست سایت‌های فیلترشده"),
                 enabled = !testing, onClick = { testing = true; scope.launch { sites = runSiteTests(); testing = false } }

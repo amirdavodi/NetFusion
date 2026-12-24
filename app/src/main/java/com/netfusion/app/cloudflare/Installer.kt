@@ -78,6 +78,9 @@ fun healthOnce(host: String): String? = try {
     e.message ?: e.javaClass.simpleName
 }
 
+/** Version of the Worker code bundled in this app (see VERSION in worker.js). 4 = understands early data. */
+const val WORKER_VERSION = 4
+
 fun newSubToken() = randomText(24, "abcdefghijklmnopqrstuvwxyz0123456789")
 
 /** One entry of the subscription: a Cloudflare address and port with the name shown in the VPN app. */

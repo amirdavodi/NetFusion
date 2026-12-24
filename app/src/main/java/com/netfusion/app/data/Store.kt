@@ -87,4 +87,14 @@ class Store(context: Context) {
     var autoConnect: Boolean
         get() = p.getBoolean("auto_connect", false)
         set(v) = p.edit().putBoolean("auto_connect", v).apply()
+
+    /** Version of the Worker code last uploaded from this phone (0 = unknown / older). */
+    var workerV: Int
+        get() = p.getInt("worker_v", 0)
+        set(v) = p.edit().putInt("worker_v", v).apply()
+
+    /** Send the first bytes inside the WebSocket upgrade request. Only used when the uploaded Worker supports it. */
+    var earlyData: Boolean
+        get() = p.getBoolean("early_data", true)
+        set(v) = p.edit().putBoolean("early_data", v).apply()
 }

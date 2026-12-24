@@ -25,6 +25,7 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
     val context = LocalContext.current
     var auto by remember { mutableStateOf(store.autoConnect) }
     var fragment by remember { mutableStateOf(store.fragment) }
+    var early by remember { mutableStateOf(store.earlyData) }
     var dns1 by remember { mutableStateOf(store.dns1) }
     var dns2 by remember { mutableStateOf(store.dns2) }
     var dnsMessage by remember { mutableStateOf<String?>(null) }
@@ -48,6 +49,14 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
                 Switch(checked = fragment, onCheckedChange = { fragment = it; store.fragment = it })
                 Text(tr("Fragment the TLS hello (helps against filtering)", "تکه‌تکه کردن TLS (برای عبور از فیلتر)"), color = White)
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = early, onCheckedChange = { early = it; store.earlyData = it })
+                Text(tr("Faster connection setup (early data)", "اتصال سریع‌تر (early data)"), color = White)
+            }
+            Note(tr(
+                "Needs the newest Worker: open Routes and press “Publish my best routes” once. Until then this switch has no effect. Turn it off if connecting stops working.",
+                "به Worker جدید نیاز دارد: در تب مسیرها یک‌بار «انتشار بهترین مسیرها» را بزنید. تا آن موقع اثری ندارد. اگر اتصال خراب شد، خاموشش کنید."
+            ))
         }
 
         Card {

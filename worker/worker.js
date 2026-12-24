@@ -2,11 +2,11 @@
 // It keeps no logs, calls no third party (except the DNS-over-HTTPS resolver for DNS lookups) and answers
 // only to the owner's secret path plus UUID. Both come from secrets set by the NetFusion app at install time.
 import { connect } from 'cloudflare:sockets';
-import { parseVless, uuidToBytes, concat, splitFrames, frame } from './vless.js';
+import { parseVless, uuidToBytes, concat, splitFrames, frame, decodeEarly } from './vless.js';
 
 import { buildSubscription, parseRoutes, parseQuota } from './sub.js';
 
-const VERSION = '3';
+const VERSION = '4';
 const DOH = 'https://1.1.1.1/dns-query';
 
 const json = (value) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -21,7 +21,7 @@ export default {
     }
     if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
       if (url.pathname === '/echo') return echo();
-      if (env.PATH_KEY && env.UUID && url.pathname === '/' + env.PATH_KEY) return tunnel(env);
+      if (env.PATH_KEY && env.UUID && url.pathname === '/' + env.PATH_KEY) return tunnel(env, request.headers.get('Sec-WebSocket-Protocol'));
     }
     return new Response('Not found', { status: 404 });
   }
@@ -40,7 +40,7 @@ function echo() {
   return new Response(null, { status: 101, webSocket: client });
 }
 
-function tunnel(env) {
+function tunnel(env, protocol) {
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
   const uuid = uuidToBytes(env.UUID);
@@ -86,16 +86,22 @@ function tunnel(env) {
     }
   }
 
-  server.addEventListener('message', (event) => {
+  const handle = (data) => {
     chain = chain.then(async () => {
-      if (typeof event.data === 'string') return shut();
-      const data = new Uint8Array(event.data);
       if (mode === null) return start(data);
       if (mode === 'tcp') return writer.write(data);
       return dns(data);
     }).catch(shut);
+  };
+  server.addEventListener('message', (event) => {
+    if (typeof event.data === 'string') return shut();
+    handle(new Uint8Array(event.data));
   });
+  // Early data (the first bytes carried in the upgrade request) is processed before anything that follows.
+  const early = decodeEarly(protocol);
+  if (early) handle(early);
   server.addEventListener('close', shut);
   server.addEventListener('error', shut);
-  return new Response(null, { status: 101, webSocket: client });
+  // A client that offered a sub-protocol expects the server to select it.
+  return new Response(null, { status: 101, webSocket: client, headers: early ? { 'Sec-WebSocket-Protocol': protocol } : {} });
 }

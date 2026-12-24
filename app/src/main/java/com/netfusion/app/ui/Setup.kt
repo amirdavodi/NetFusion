@@ -94,6 +94,7 @@ fun SetupScreen(store: Store, secrets: SecretStore, persian: Boolean, onLanguage
                                 }
                                 secrets.put("token", token)
                                 store.install = result
+                                store.workerV = WORKER_VERSION
                                 install = result
                                 onChanged()
                                 token = ""

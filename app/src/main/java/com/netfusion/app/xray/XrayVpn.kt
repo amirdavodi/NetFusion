@@ -74,7 +74,7 @@ class XrayVpn : VpnService() {
             val log = File(filesDir, "xray.log").also { it.delete() }.absolutePath
             // Xray's own sockets must stay outside the VPN, or they would loop into it.
             val protector = object : Protector { override fun protect(fd: Long) = this@XrayVpn.protect(fd.toInt()) }
-            Nfxray.start(XrayConfig.vpn(install, resolved, log, dns), pfd.fd.toLong(), protector)
+            Nfxray.start(XrayConfig.vpn(install, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION), pfd.fd.toLong(), protector)
         } catch (e: Exception) {
             return fail(e.message ?: e.javaClass.simpleName)
         }

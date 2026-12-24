@@ -29,3 +29,8 @@
 - New home screen: one big connect button, route chosen automatically for the network in use.
 - Bottom tabs: Home, Routes (Worker, subscription, radar), Settings.
 - Settings: auto-connect, TLS fragment, custom DNS (validated), split tunneling (bypass or only selected apps), link to the system kill switch.
+
+## 0.14.0
+- Worker v4: WebSocket early data (first bytes ride in the upgrade request). Used only after the Worker was updated from the app.
+- TLS fragments are sent 1-2 ms apart instead of 10-20 ms.
+- Home: speed test (new-connection time and download speed through the VPN).

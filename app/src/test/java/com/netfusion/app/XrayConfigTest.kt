@@ -61,4 +61,18 @@ class XrayConfigTest {
         val servers = c.getJSONObject("dns").getJSONArray("servers")
         assertEquals(listOf("fakedns", "tcp://9.9.9.9", "tcp://94.140.14.14"), (0 until servers.length()).map { servers.getString(it) })
     }
+
+    @Test fun earlyDataIsOnlyAskedForWhenAllowed() {
+        fun ws(early: Boolean) = JSONObject(XrayConfig.vpn(install, Route("1.2.3.4", 443), null, XrayConfig.DEFAULT_DNS, early))
+            .getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("wsSettings")
+        assertFalse(ws(false).has("maxEarlyData"))
+        assertEquals(2048, ws(true).getInt("maxEarlyData"))
+        assertEquals("Sec-WebSocket-Protocol", ws(true).getString("earlyDataHeaderName"))
+    }
+
+    @Test fun fragmentsAreSentQuickly() {
+        val outs = JSONObject(XrayConfig.vpn(install, Route("1.2.3.4", 443))).getJSONArray("outbounds")
+        val fragment = (0 until outs.length()).map { outs.getJSONObject(it) }.first { it.getString("tag") == "fragment" }
+        assertEquals("1-2", fragment.getJSONObject("settings").getJSONObject("fragment").getString("interval"))
+    }
 }

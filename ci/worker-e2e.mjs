@@ -68,6 +68,21 @@ try {
   assert.equal(more, 'again');
   ws.close();
 
+  // early data: the VLESS request rides in the upgrade request's Sec-WebSocket-Protocol header
+  const first = Buffer.from(request(uuidToBytes(UUID), '127.0.0.1', 9100, Buffer.from('early'), 'ipv4')).toString('base64url');
+  const ews = new WebSocket(`ws://127.0.0.1:${PORT}/${PATH_KEY}`, [first]);
+  ews.binaryType = 'arraybuffer';
+  const early = new Promise((resolve, reject) => {
+    let bytes = [];
+    ews.onmessage = (e) => { bytes = bytes.concat(Array.from(new Uint8Array(e.data))); if (bytes.length >= 2 + 5) resolve(bytes); };
+    ews.onerror = () => reject(new Error('early-data websocket error'));
+  });
+  const earlyBytes = await Promise.race([early, new Promise((_, rej) => setTimeout(() => rej(new Error('no echo with early data')), 15000))]);
+  assert.deepEqual(earlyBytes.slice(0, 2), [0, 0]);
+  assert.equal(Buffer.from(earlyBytes.slice(2)).toString(), 'early');
+  assert.equal(ews.protocol, first, 'server selects the offered sub-protocol');
+  ews.close();
+
   // wrong UUID: the Worker closes the socket and sends nothing
   const bad = await open('/' + PATH_KEY);
   const closed = new Promise((resolve) => { bad.onclose = () => resolve('closed'); bad.onmessage = () => resolve('LEAK'); });

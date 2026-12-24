@@ -85,3 +85,14 @@ export function frame(payload) {
   out.set(payload, 2);
   return out;
 }
+
+/** WebSocket "early data": the client may put its first bytes, base64url, in the Sec-WebSocket-Protocol header. */
+export function decodeEarly(header) {
+  if (!header || !/^[A-Za-z0-9_-]+$/.test(header)) return null;
+  try {
+    const bin = atob(header.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (header.length % 4)) % 4));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.length ? out : null;
+  } catch (e) { return null; }
+}

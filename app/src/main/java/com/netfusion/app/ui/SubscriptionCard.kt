@@ -105,7 +105,7 @@ fun SubscriptionCard(install: Install, store: Store, secrets: SecretStore, onIns
                     val updated = withContext(Dispatchers.IO) {
                         updateSubscription(api(), base, workerFiles(context), routes, snapshot)
                     }
-                    store.install = updated; onInstall(updated)
+                    store.install = updated; store.workerV = WORKER_VERSION; onInstall(updated)
                     store.subCount = routes.size; store.subAt = System.currentTimeMillis()
                     published = routes.size to store.subAt
                     message = if (renew) t("New address created. The old one no longer works.", "آدرس جدید ساخته شد. آدرس قبلی دیگر کار نمی‌کند.")
