@@ -43,16 +43,18 @@ class XrayVpn : VpnService() {
     private suspend fun start() {
         VpnState.status = "starting"; VpnState.detail = ""; VpnState.checkMs = null
         val store = Store(this)
+        val server = store.activeServerLink()
         val install = store.install
-        if (install == null) return fail("no Worker is installed")
-        // Use the best route measured on the network the phone is on right now (Wi-Fi, or this SIM's operator).
-        // Without a scan for it, fall back to the route chosen by hand.
-        val bestHere = com.netfusion.app.radar.currentNetwork(this)
+        if (server == null && install == null) return fail("no server is set up")
+        // Worker mode only: use the best route measured on the network the phone is on right now (Wi-Fi, or this
+        // SIM's operator). Without a scan for it, fall back to the route chosen by hand.
+        val bestHere = if (server != null) null else com.netfusion.app.radar.currentNetwork(this)
             ?.let { com.netfusion.app.ui.fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
         val route = if (bestHere != null) Route(bestHere.ip, bestHere.port, store.fragment) else Route(store.routeIp, store.routePort, store.fragment)
         try {
-            // Resolve the Worker's name now, before the VPN exists: afterwards Xray's own DNS would need the tunnel.
-            val address = route.ip ?: java.net.InetAddress.getByName(install.host).hostAddress
+            // Resolve the server's name now, before the VPN exists: afterwards Xray's own DNS would need the tunnel.
+            val address = if (server != null) java.net.InetAddress.getByName(server.host).hostAddress!!
+                else route.ip ?: java.net.InetAddress.getByName(install!!.host).hostAddress!!
             val resolved = route.copy(ip = address)
             val dns = listOf(store.dns1, store.dns2).filter { com.netfusion.app.data.dnsProblem(it) == null }.ifEmpty { XrayConfig.DEFAULT_DNS }
             val builder = Builder().setSession("NetFusion").setMtu(1500).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0)
@@ -67,20 +69,22 @@ class XrayVpn : VpnService() {
                     chosen.forEach { runCatching { builder.addAllowedApplication(it) } }
                 }
             }
-            VpnState.route = "${resolved.ip}:${resolved.port}"
-            VpnState.network = com.netfusion.app.radar.currentNetwork(this)?.label.orEmpty()
+            VpnState.route = if (server != null) "${server.label}  ${server.host}:${server.port}" else "${resolved.ip}:${resolved.port}"
+            VpnState.network = if (server != null) "" else com.netfusion.app.radar.currentNetwork(this)?.label.orEmpty()
             val pfd = builder.establish() ?: return fail("the system refused the VPN")
             tun = pfd
             val log = File(filesDir, "xray.log").also { it.delete() }.absolutePath
             // Xray's own sockets must stay outside the VPN, or they would loop into it.
             val protector = object : Protector { override fun protect(fd: Long) = this@XrayVpn.protect(fd.toInt()) }
-            Nfxray.start(XrayConfig.vpn(install, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION), pfd.fd.toLong(), protector)
+            val config = if (server != null) XrayConfig.vpnServer(server, address, store.fragment, log, dns)
+                else XrayConfig.vpn(install!!, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION)
+            Nfxray.start(config, pfd.fd.toLong(), protector)
         } catch (e: Exception) {
             return fail(e.message ?: e.javaClass.simpleName)
         }
         // A real end-to-end check: this request leaves the phone through the VPN, the Worker and back.
         val (ms, error) = withContext(Dispatchers.IO) { selfTest() }
-        if (ms == null) fail("the test request through the Worker failed: $error" + (lastLog()?.let { " [xray: $it]" } ?: ""))
+        if (ms == null) fail("the test request through the VPN failed: $error" + (lastLog()?.let { " [xray: $it]" } ?: ""))
         else { VpnState.checkMs = ms; VpnState.status = "on"; VpnState.detail = "" }
     }
 

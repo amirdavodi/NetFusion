@@ -1,6 +1,8 @@
 package com.netfusion.app.data
 
 import android.content.Context
+import com.netfusion.app.servers.ServerLink
+import com.netfusion.app.servers.parseVless
 import java.util.Locale
 
 /** What the installer created on the user's own Cloudflare account. Nothing here leaves the phone. */
@@ -97,4 +99,33 @@ class Store(context: Context) {
     var earlyData: Boolean
         get() = p.getBoolean("early_data", true)
         set(v) = p.edit().putBoolean("early_data", v).apply()
+
+    /** Servers added from `vless://` links or subscriptions (raw links, as JSON). */
+    private var rawServers: List<String>
+        get() = runCatching { org.json.JSONArray(p.getString("servers", "[]")).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList())
+        set(v) = p.edit().putString("servers", org.json.JSONArray(v).toString()).apply()
+
+    fun servers(): List<ServerLink> = rawServers.mapNotNull { runCatching { parseVless(it) }.getOrNull() }
+
+    /** The server in use: the raw link, or "" for the Cloudflare Worker mode. */
+    var activeServer: String
+        get() = p.getString("active_server", "")!!
+        set(v) = p.edit().putString("active_server", v).apply()
+
+    fun activeServerLink(): ServerLink? = servers().firstOrNull { it.raw == activeServer }
+
+    /** Adds the servers that are new. The first one added becomes the active one when nothing server-based was active. */
+    fun addServers(links: List<ServerLink>): Int {
+        val have = rawServers
+        val fresh = links.filter { it.raw !in have }.distinctBy { it.raw }
+        if (fresh.isEmpty()) return 0
+        rawServers = have + fresh.map { it.raw }
+        if (activeServerLink() == null) activeServer = fresh.first().raw
+        return fresh.size
+    }
+
+    fun removeServer(raw: String) {
+        rawServers = rawServers.filter { it != raw }
+        if (activeServer == raw) activeServer = rawServers.firstOrNull().orEmpty()
+    }
 }

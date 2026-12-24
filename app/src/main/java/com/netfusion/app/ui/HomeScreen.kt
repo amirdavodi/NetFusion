@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.netfusion.app.data.Install
 import com.netfusion.app.data.Store
 import com.netfusion.app.radar.currentNetwork
 import com.netfusion.app.xray.SiteResult
@@ -35,7 +34,7 @@ private var autoTried = false
 
 /** The main screen: one big button. The route is chosen by itself: the best measured one for the network in use. */
 @Composable
-fun HomeScreen(install: Install, store: Store, goRoutes: () -> Unit) {
+fun HomeScreen(store: Store, goRoutes: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val status = VpnState.status
@@ -60,8 +59,9 @@ fun HomeScreen(install: Install, store: Store, goRoutes: () -> Unit) {
         autoTried = true
     }
 
+    val server = store.activeServerLink()
     val here = currentNetwork(context)
-    val best = here?.let { fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
+    val best = if (server != null) null else here?.let { fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
     val color = when (status) { "on" -> Green; "starting" -> Amber; "failed" -> Red; else -> Muted }
 
     Column(
@@ -91,13 +91,14 @@ fun HomeScreen(install: Install, store: Store, goRoutes: () -> Unit) {
             color = color, fontSize = 20.sp
         )
         if (status == "on") {
-            Note(tr("A test request through the Worker took ${VpnState.checkMs} ms.", "یک درخواست آزمایشی از طریق Worker ${VpnState.checkMs} میلی‌ثانیه طول کشید."))
+            Note(tr("A test request through the VPN took ${VpnState.checkMs} ms.", "یک درخواست آزمایشی از طریق VPN ${VpnState.checkMs} میلی‌ثانیه طول کشید."))
         }
         if (status == "failed") Text(VpnState.detail, color = Red, textAlign = TextAlign.Center)
 
         Card {
-            Title(tr("Route", "مسیر"))
+            Title(if (server != null) tr("Server", "سرور") else tr("Route", "مسیر"))
             when {
+                server != null && !on -> Note(tr("Server: ", "سرور: ") + "${server.label}  ·  ${server.host}:${server.port}")
                 on && VpnState.route.isNotEmpty() ->
                     Note(tr("In use: ", "در استفاده: ") + VpnState.route + (if (VpnState.network.isNotEmpty()) "  ·  ${VpnState.network}" else ""))
                 best != null -> {

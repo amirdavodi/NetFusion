@@ -54,8 +54,8 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
                 Text(tr("Faster connection setup (early data)", "اتصال سریع‌تر (early data)"), color = White)
             }
             Note(tr(
-                "Needs the newest Worker: open Routes and press “Publish my best routes” once. Until then this switch has no effect. Turn it off if connecting stops working.",
-                "به Worker جدید نیاز دارد: در تب مسیرها یک‌بار «انتشار بهترین مسیرها» را بزنید. تا آن موقع اثری ندارد. اگر اتصال خراب شد، خاموشش کنید."
+                "Needs the newest Worker: open Servers → Worker tools and press “Publish my best routes” once. Until then this switch has no effect. Turn it off if connecting stops working.",
+                "به Worker جدید نیاز دارد: در تب سرورها ← ابزارهای Worker یک‌بار «انتشار بهترین مسیرها» را بزنید. تا آن موقع اثری ندارد. اگر اتصال خراب شد، خاموشش کنید."
             ))
         }
 

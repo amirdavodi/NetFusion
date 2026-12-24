@@ -3,6 +3,7 @@ package com.netfusion.app
 import com.netfusion.app.data.Install
 import com.netfusion.app.xray.Route
 import com.netfusion.app.xray.XrayConfig
+import com.netfusion.app.servers.parseVless
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -74,5 +75,37 @@ class XrayConfigTest {
         val outs = JSONObject(XrayConfig.vpn(install, Route("1.2.3.4", 443))).getJSONArray("outbounds")
         val fragment = (0 until outs.length()).map { outs.getJSONObject(it) }.first { it.getString("tag") == "fragment" }
         assertEquals("1-2", fragment.getJSONObject("settings").getJSONObject("fragment").getString("interval"))
+    }
+
+    private val key = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ"
+
+    @Test fun serverModeBuildsARealityOutboundWithoutTheWorker() {
+        val link = parseVless("vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=$key&sid=0123abcd&type=tcp#x")
+        val c = JSONObject(XrayConfig.vpnServer(link, "203.0.113.7", fragment = true))
+        val proxy = c.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("proxy", proxy.getString("tag"))
+        val vnext = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0)
+        assertEquals("203.0.113.7", vnext.getString("address")); assertEquals(443, vnext.getInt("port"))
+        assertEquals("xtls-rprx-vision", vnext.getJSONArray("users").getJSONObject(0).getString("flow"))
+        val stream = proxy.getJSONObject("streamSettings")
+        assertEquals("reality", stream.getString("security"))
+        val reality = stream.getJSONObject("realitySettings")
+        assertEquals("www.microsoft.com", reality.getString("serverName")); assertEquals(key, reality.getString("publicKey")); assertEquals("0123abcd", reality.getString("shortId"))
+        assertFalse("Reality is never fragmented", stream.has("sockopt"))
+        assertFalse(c.toString().contains("workers.dev"))
+        assertEquals("fakedns", c.getJSONObject("dns").getJSONArray("servers").getString(0))
+    }
+
+    @Test fun serverModeFragmentsOnlyPlainTls() {
+        val link = parseVless("vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&type=ws&path=/p&host=h.example.com&sni=h.example.com")
+        val c = JSONObject(XrayConfig.vpnServer(link, "203.0.113.7", fragment = true))
+        val stream = c.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings")
+        assertEquals("fragment", stream.getJSONObject("sockopt").getString("dialerProxy"))
+        assertEquals("h.example.com", stream.getJSONObject("tlsSettings").getString("serverName"))
+        assertEquals("/p", stream.getJSONObject("wsSettings").getString("path"))
+        val tags = (0 until c.getJSONArray("outbounds").length()).map { c.getJSONArray("outbounds").getJSONObject(it).getString("tag") }
+        assertTrue(tags.contains("fragment"))
+        val noFragment = JSONObject(XrayConfig.vpnServer(link, "203.0.113.7", fragment = false))
+        assertFalse(noFragment.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").has("sockopt"))
     }
 }

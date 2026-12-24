@@ -34,3 +34,8 @@
 - Worker v4: WebSocket early data (first bytes ride in the upgrade request). Used only after the Worker was updated from the app.
 - TLS fragments are sent 1-2 ms apart instead of 10-20 ms.
 - Home: speed test (new-connection time and download speed through the VPN).
+
+## 0.15.0
+- Own-server mode: add a vless:// link (Reality, TLS, WebSocket, gRPC) or a subscription; no Cloudflare needed.
+- server/install.sh: one command sets up Xray with Reality on your server and prints the link.
+- The Cloudflare Worker tools moved behind "Servers -> Worker (advanced)" with a warning about Cloudflare's rules.
