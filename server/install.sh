@@ -18,10 +18,13 @@ case "$PORT" in ''|*[!0-9]*) echo "PORT must be a number."; exit 1;; esac
 command -v curl >/dev/null 2>&1 || { apt-get update -y >/dev/null 2>&1 && apt-get install -y curl >/dev/null 2>&1; }
 command -v openssl >/dev/null 2>&1 || { apt-get install -y openssl >/dev/null 2>&1 || true; }
 
-# Port 443 may already be used by a web server. Say so instead of breaking it.
-if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$PORT\$"; then
-  if [ ! -f "$ENVFILE" ] && ! systemctl is-active --quiet xray 2>/dev/null; then
-    echo "Port $PORT is already in use by another program. Run again with a free port, for example:"
+# The port may already be used by another program (a web server, an old VPN). Name it instead of failing later.
+if command -v ss >/dev/null 2>&1; then
+  LISTENER="$(ss -ltnp 2>/dev/null | awk -v p=":$PORT" '$4 ~ p"$"' | head -n1 || true)"
+  if [ -n "$LISTENER" ] && ! printf '%s' "$LISTENER" | grep -q '"xray"'; then
+    echo "Port $PORT is already used by another program:"
+    echo "  $LISTENER"
+    echo "Stop that program, or run this again with a free port, for example:"
     echo "  curl -fsSL https://raw.githubusercontent.com/amirdavodi/NetFusion/main/server/install.sh | sudo PORT=8443 bash"
     exit 1
   fi
@@ -96,9 +99,12 @@ if ! sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -q bbr; then
 fi
 
 systemctl enable xray >/dev/null 2>&1 || true
-systemctl restart xray
-sleep 2
-systemctl is-active --quiet xray || { echo "Xray did not start. Look at: journalctl -u xray -n 30 --no-pager"; exit 1; }
+if ! systemctl restart xray || { sleep 2; ! systemctl is-active --quiet xray; }; then
+  echo "Xray did not start. Its log says:"
+  journalctl -u xray -n 15 --no-pager 2>/dev/null || true
+  echo "Send these lines (not the link) to get help."
+  exit 1
+fi
 if command -v ss >/dev/null 2>&1 && ! ss -ltn | grep -q ":$PORT "; then
   echo "Xray is running but nothing listens on port $PORT. Look at: journalctl -u xray -n 30 --no-pager"; exit 1
 fi
