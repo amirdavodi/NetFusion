@@ -102,7 +102,7 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
                 on && VpnState.route.isNotEmpty() ->
                     Note(tr("In use: ", "در استفاده: ") + VpnState.route + (if (VpnState.network.isNotEmpty()) "  ·  ${VpnState.network}" else ""))
                 best != null -> {
-                    Note(tr("Chosen automatically for ${here.label}: ", "انتخاب خودکار برای ${here.label}: ") + "${best.ip}:${best.port}")
+                    Note(tr("Chosen automatically for ${here?.label}: ", "انتخاب خودکار برای ${here?.label}: ") + "${best.ip}:${best.port}")
                     if (best.pingMs >= 0) Note(tr("Measured ping ${best.pingMs} ms, ${num(best.kBps, 0)} KB/s upload.", "پینگ اندازه‌گیری‌شده ${best.pingMs} میلی‌ثانیه، آپلود ${num(best.kBps, 0)} کیلوبایت بر ثانیه."))
                 }
                 else -> {
