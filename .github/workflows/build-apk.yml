@@ -78,8 +78,31 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Start a local SSH server for the SSH test
+        # A throwaway user on this throwaway runner. If this step fails the SSH test is skipped, and the log says so.
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server
+          sudo useradd -m -s /bin/bash nftest
+          echo 'nftest:nf-Test-pass-123' | sudo chpasswd
+          echo 'nftest ALL=(ALL) ALL' | sudo tee /etc/sudoers.d/nftest >/dev/null
+          sudo chmod 440 /etc/sudoers.d/nftest
+          sudo ssh-keygen -A
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes -o UsePAM=yes
+          sleep 2
+          ss -ltn | grep ':2222'
+          FPS=$(for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f" | awk '{print $2}'; done | paste -sd, -)
+          echo "host key fingerprints: $FPS"
+          echo "NF_SSH_TEST=1" >> "$GITHUB_ENV"
+          echo "NF_SSH_PASS=nf-Test-pass-123" >> "$GITHUB_ENV"
+          echo "NF_SSH_FPS=$FPS" >> "$GITHUB_ENV"
       - name: Test and build the debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Show whether the SSH test really ran
+        if: always()
+        run: grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Ssh*.xml || true
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

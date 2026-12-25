@@ -124,6 +124,10 @@ class Store(context: Context) {
         return fresh.size
     }
 
+    /** SSH host keys the user confirmed: "host:port" -> `SHA256:` fingerprint. Public information, not a secret. */
+    fun pinnedHostKey(hostPort: String): String? = p.getString("ssh_key_$hostPort", null)
+    fun pinHostKey(hostPort: String, fingerprint: String) = p.edit().putString("ssh_key_$hostPort", fingerprint).apply()
+
     fun removeServer(raw: String) {
         rawServers = rawServers.filter { it != raw }
         if (activeServer == raw) activeServer = rawServers.firstOrNull().orEmpty()

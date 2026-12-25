@@ -12,8 +12,8 @@ android {
         applicationId = "com.netfusion.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.15.0"
+        versionCode = 33
+        versionName = "0.16.0"
     }
 
     compileOptions {
@@ -26,6 +26,8 @@ android {
 
     // The Worker the app installs is bundled from /worker.
     sourceSets["main"].assets.srcDir("../worker")
+    // The server installer is bundled too: the app uploads it over SSH, so it always matches the app.
+    sourceSets["main"].assets.srcDir("../server")
 }
 
 dependencies {
@@ -37,6 +39,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:2.28.8") // SSH, to set up the user's own server from inside the app
     implementation(files("libs/nfxray.aar")) // Xray-core, built by the xray job in CI
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

@@ -5,6 +5,8 @@
 # Options (environment variables): PORT (default 443), SNI (default www.microsoft.com: any big site with TLS 1.3).
 # Safe to run again: it keeps the same keys and prints the same link.
 set -euo pipefail
+# No terminal may be attached (the app runs this over SSH): never stop to ask a question.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 
 [ "$(id -u)" = 0 ] || { echo "Run this as root (put sudo before bash)."; exit 1; }
 PORT="${PORT:-443}"
@@ -124,12 +126,18 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: a
 fi
 
 IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+LINK="vless://$UUID@$IP:$PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$SNI&fp=chrome&pbk=$PUB&sid=$SID&type=tcp#NetFusion-$IP"
 echo
 echo "Your server is running (Xray, VLESS + Reality, port $PORT)."
 echo "If your hosting company has its own firewall (a web panel), open TCP port $PORT there too."
-echo
-echo "Copy this whole link, open NetFusion -> Servers -> Paste -> Add, and connect:"
-echo
-echo "vless://$UUID@$IP:$PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$SNI&fp=chrome&pbk=$PUB&sid=$SID&type=tcp#NetFusion-$IP"
-echo
-echo "Keep this link private: anyone who has it can use your server."
+if [ -n "${NF_APP:-}" ]; then
+  # Started by the NetFusion app over SSH: the app reads this one line and adds the server by itself.
+  echo "NETFUSION_LINK=$LINK"
+else
+  echo
+  echo "Copy this whole link, open NetFusion -> Servers -> Paste -> Add, and connect:"
+  echo
+  echo "$LINK"
+  echo
+  echo "Keep this link private: anyone who has it can use your server."
+fi

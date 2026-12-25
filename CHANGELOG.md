@@ -39,3 +39,9 @@
 - Own-server mode: add a vless:// link (Reality, TLS, WebSocket, gRPC) or a subscription; no Cloudflare needed.
 - server/install.sh: one command sets up Xray with Reality on your server and prints the link.
 - The Cloudflare Worker tools moved behind "Servers -> Worker (advanced)" with a warning about Cloudflare's rules.
+
+## 0.16.0
+- Servers: "Set up your server automatically". Enter the IP, user name and password; the app logs in over SSH, installs Xray with Reality and adds the server itself.
+- The password is used for that one login only (never saved, never on a command line). The server's SSH key must be confirmed once, is remembered, and a changed key stops the login.
+- server/install.sh prints one machine-readable line when the app runs it, and never waits for a question.
+- Tests: SSH host-key, wrong-password, sudo and link hand-over are tested against a real OpenSSH server in CI.

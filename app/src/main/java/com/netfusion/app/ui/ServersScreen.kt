@@ -121,11 +121,13 @@ fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit) {
             }
         }
 
+        SshSetupCard(store, onAdded = { version++; onChanged() })
+
         Card {
-            Title(tr("Set up your own server", "راه‌اندازی سرور شخصی"))
+            Title(tr("Set up by hand (terminal)", "راه‌اندازی دستی (با ترمینال)"))
             Note(tr(
-                "On a server you rent (Ubuntu or Debian, as root) run this one line. It installs Xray with Reality and prints a link; paste that link above.",
-                "روی سروری که اجاره کرده‌اید (اوبونتو یا دبیان، با کاربر root) این یک خط را اجرا کنید. Xray را با Reality نصب می‌کند و یک لینک چاپ می‌کند؛ همان را بالا بچسبانید."
+                "Prefer a terminal? On a server you rent (Ubuntu or Debian, as root) run this one line. It installs Xray with Reality and prints a link; paste that link above.",
+                "ترمینال را ترجیح می‌دهید؟ روی سروری که اجاره کرده‌اید (اوبونتو یا دبیان، با کاربر root) این یک خط را اجرا کنید. Xray را با Reality نصب می‌کند و یک لینک چاپ می‌کند؛ همان را بالا بچسبانید."
             ))
             Text(INSTALL_COMMAND, color = White)
             SecondaryButton(tr("Copy the command", "کپی دستور"), onClick = {
