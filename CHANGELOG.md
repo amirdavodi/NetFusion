@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+- Fix: the newest Xray (26.x, which every build embeds) removed the old `vnext` VLESS format and `headers.Host`. The app now writes the flat format, so every mode (Reality, CDN) loads in the current core.
+- A real Xray client is run in CI with the config the app generates against the real server (all CDN ports, with and without TLS fragments).
+
 ## 0.7.0
 - New direction: the app installs a private VLESS-over-WebSocket Worker on the user's own Cloudflare account with the
   user's own API token (kept encrypted in the Android Keystore), then checks it can be reached from the phone.

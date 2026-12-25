@@ -36,7 +36,7 @@ class CdnTest {
         assertEquals("""["http/1.1"]""", tls.getJSONArray("alpn").toString())
         val ws = stream.getJSONObject("wsSettings")
         assertEquals("/nf543498c324f91af5", ws.getString("path"))
-        assertEquals("nf-abc12.example.com", ws.getJSONObject("headers").getString("Host"))
+        assertEquals("nf-abc12.example.com", ws.getString("host"))
     }
 
     @Test fun tokenUrlAsksForExactlyTheThreePermissions() {

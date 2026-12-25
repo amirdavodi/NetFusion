@@ -20,15 +20,15 @@ object XrayConfig {
         val stream = JSONObject()
             .put("network", "ws").put("security", "tls")
             .put("tlsSettings", JSONObject().put("serverName", install.host).put("fingerprint", "chrome").put("alpn", arr("http/1.1")))
-            .put("wsSettings", JSONObject().put("path", "/" + install.path).put("headers", JSONObject().put("Host", install.host)).also {
+            .put("wsSettings", JSONObject().put("path", "/" + install.path).put("host", install.host).also {
                 // The first bytes travel inside the upgrade request, saving a round trip on every connection.
                 if (earlyData) it.put("maxEarlyData", 2048).put("earlyDataHeaderName", "Sec-WebSocket-Protocol")
             })
         if (route.fragment) stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
         return JSONObject().put("tag", "proxy").put("protocol", "vless")
-            .put("settings", JSONObject().put("vnext", arr(JSONObject()
+            .put("settings", JSONObject() // Xray 26+: flat settings, "vnext" was removed
                 .put("address", route.ip ?: install.host).put("port", route.port)
-                .put("users", arr(JSONObject().put("id", install.uuid).put("encryption", "none"))))))
+                .put("id", install.uuid).put("encryption", "none"))
             .put("streamSettings", stream)
     }
 
@@ -59,13 +59,13 @@ object XrayConfig {
         }
         when (link.network) {
             "ws" -> stream.put("wsSettings", JSONObject().put("path", link.path.ifBlank { "/" })
-                .put("headers", JSONObject().put("Host", link.hostHeader.ifBlank { link.sni.ifBlank { link.host } })))
+                .put("host", link.hostHeader.ifBlank { link.sni.ifBlank { link.host } }))
             "grpc" -> stream.put("grpcSettings", JSONObject().put("serviceName", link.serviceName))
         }
         if (fragment && link.security == "tls") stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
         val user = JSONObject().put("id", link.uuid).put("encryption", "none").also { if (link.flow.isNotEmpty()) it.put("flow", link.flow) }
         return JSONObject().put("tag", "proxy").put("protocol", "vless")
-            .put("settings", JSONObject().put("vnext", arr(JSONObject().put("address", address).put("port", link.port).put("users", arr(user)))))
+            .put("settings", user.put("address", address).put("port", link.port)) // Xray 26+: flat settings, no "vnext"
             .put("streamSettings", stream)
     }
 
