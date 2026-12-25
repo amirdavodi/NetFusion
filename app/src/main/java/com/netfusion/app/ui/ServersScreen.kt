@@ -25,7 +25,7 @@ import java.net.Socket
 const val INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/amirdavodi/NetFusion/main/server/install.sh | sudo bash"
 
 /** Time to open a TCP connection to the server, or null when it cannot be reached within 5 s. */
-private fun tcpMs(host: String, port: Int): Long? = try {
+internal fun tcpMs(host: String, port: Int): Long? = try {
     val t0 = System.nanoTime()
     Socket().use { it.connect(InetSocketAddress(host, port), 5000) }
     (System.nanoTime() - t0) / 1_000_000
@@ -33,7 +33,7 @@ private fun tcpMs(host: String, port: Int): Long? = try {
 
 /** Your own servers: add a link or a subscription, pick one, test it. */
 @Composable
-fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit) {
+fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit, openCdn: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
@@ -90,7 +90,7 @@ fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit) {
         key(version) {
             val servers = store.servers()
             val install = store.install
-            if (servers.isNotEmpty() || install != null) Section(tr("Your servers", "سرورهای شما"))
+            if (servers.isNotEmpty() || install != null || store.cdn() != null) Section(tr("Your servers", "سرورهای شما"))
             servers.forEach { s ->
                 Card(highlight = store.activeServer == s.raw) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,6 +113,13 @@ fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit) {
                     }
                 }
             }
+            val cdn = store.cdn()
+            if (cdn != null) Card(highlight = store.activeServer == com.netfusion.app.cdn.Cdn.MARKER) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = store.activeServer == com.netfusion.app.cdn.Cdn.MARKER, onClick = { store.activeServer = com.netfusion.app.cdn.Cdn.MARKER; version++; onChanged() })
+                    Column { Title(tr("Cloudflare CDN (automatic)", "CDN کلودفلر (خودکار)")); Note(cdn.host) }
+                }
+            }
             if (install != null) Card(highlight = store.activeServer.isEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = store.activeServer.isEmpty(), onClick = { store.activeServer = ""; version++; onChanged() })
@@ -133,6 +140,15 @@ fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit) {
             SecondaryButton(tr("Copy the command", "کپی دستور"), onClick = {
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("install", INSTALL_COMMAND))
             })
+        }
+
+        Card {
+            Title(tr("Cloudflare CDN", "CDN کلودفلر"))
+            Note(tr(
+                "Put your server behind your own Cloudflare domain. The app sets up the domain through Cloudflare's API and finds the cleanest Cloudflare addresses for your operator by itself.",
+                "سرور خود را پشت دامنه‌ی خودتان در کلودفلر بگذارید. برنامه دامنه را از طریق API کلودفلر تنظیم می‌کند و تمیزترین آی‌پی‌های کلودفلر را برای اپراتور شما خودش پیدا می‌کند."
+            ))
+            SecondaryButton(tr("Set up the Cloudflare CDN", "راه‌اندازی CDN کلودفلر"), onClick = openCdn)
         }
 
         Card {

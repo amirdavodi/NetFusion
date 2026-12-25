@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.netfusion.app.data.Store
+import com.netfusion.app.servers.ServerLink
+import com.netfusion.app.servers.parseVless
 import kotlinx.coroutines.*
 import nfxray.Nfxray
 import nfxray.Protector
@@ -43,9 +45,31 @@ class XrayVpn : VpnService() {
     private suspend fun start() {
         VpnState.status = "starting"; VpnState.detail = ""; VpnState.checkMs = null
         val store = Store(this)
-        val server = store.activeServerLink()
+        val here = com.netfusion.app.radar.currentNetwork(this)
+        val cdn = if (store.activeServer == com.netfusion.app.cdn.Cdn.MARKER) store.cdn() else null
+        val server = if (cdn != null) null else store.activeServerLink()
+        if (cdn == null && server == null && store.install == null) return fail("no server is set up")
+        // CDN mode: the three best routes measured on this network, then the plain name as the last resort. If a route
+        // does not pass the end-to-end check below, the next one is tried by itself.
+        val attempts: List<ServerLink?> = if (cdn != null) {
+            val best = here?.let { store.cdnRoutes(it.key) }.orEmpty().take(3).map { r ->
+                parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, r.ip, r.port))
+            }
+            best + parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, null, com.netfusion.app.cdn.Cdn.PORTS.first()))
+        } else listOf(server)
+        var lastError = "unknown error"
+        for ((i, attempt) in attempts.withIndex()) {
+            if (i > 0) teardown()
+            val error = tryOnce(store, attempt, here?.label.orEmpty())
+            if (error == null) return
+            lastError = error
+        }
+        fail(lastError)
+    }
+
+    /** One connection attempt. Returns null when the VPN is up and passed the end-to-end check, otherwise the reason. */
+    private suspend fun tryOnce(store: Store, server: ServerLink?, networkLabel: String): String? {
         val install = store.install
-        if (server == null && install == null) return fail("no server is set up")
         // Worker mode only: use the best route measured on the network the phone is on right now (Wi-Fi, or this
         // SIM's operator). Without a scan for it, fall back to the route chosen by hand.
         val bestHere = if (server != null) null else com.netfusion.app.radar.currentNetwork(this)
@@ -70,8 +94,8 @@ class XrayVpn : VpnService() {
                 }
             }
             VpnState.route = if (server != null) "${server.label}  ${server.host}:${server.port}" else "${resolved.ip}:${resolved.port}"
-            VpnState.network = if (server != null) "" else com.netfusion.app.radar.currentNetwork(this)?.label.orEmpty()
-            val pfd = builder.establish() ?: return fail("the system refused the VPN")
+            VpnState.network = if (server != null && store.activeServer != com.netfusion.app.cdn.Cdn.MARKER) "" else networkLabel
+            val pfd = builder.establish() ?: return "the system refused the VPN"
             tun = pfd
             val log = File(filesDir, "xray.log").also { it.delete() }.absolutePath
             // Xray's own sockets must stay outside the VPN, or they would loop into it.
@@ -80,12 +104,13 @@ class XrayVpn : VpnService() {
                 else XrayConfig.vpn(install!!, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION)
             Nfxray.start(config, pfd.fd.toLong(), protector)
         } catch (e: Exception) {
-            return fail(e.message ?: e.javaClass.simpleName)
+            return e.message ?: e.javaClass.simpleName
         }
-        // A real end-to-end check: this request leaves the phone through the VPN, the Worker and back.
+        // A real end-to-end check: this request leaves the phone through the VPN and the server and back.
         val (ms, error) = withContext(Dispatchers.IO) { selfTest() }
-        if (ms == null) fail("the test request through the VPN failed: $error" + (lastLog()?.let { " [xray: $it]" } ?: ""))
-        else { VpnState.checkMs = ms; VpnState.status = "on"; VpnState.detail = "" }
+        if (ms == null) return "the test request through the VPN failed: $error" + (lastLog()?.let { " [xray: $it]" } ?: "")
+        VpnState.checkMs = ms; VpnState.status = "on"; VpnState.detail = ""
+        return null
     }
 
     private fun selfTest(): Pair<Long?, String?> {

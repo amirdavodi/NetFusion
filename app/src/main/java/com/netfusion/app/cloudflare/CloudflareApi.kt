@@ -14,6 +14,11 @@ class CloudflareException(val status: Int, val code: Int, message: String) : IOE
 
 data class Account(val id: String, val name: String)
 
+/** A domain in the user's Cloudflare account. [status] is "active" once its name servers point at Cloudflare. */
+data class Zone(val id: String, val name: String, val status: String, val plan: String, val nameServers: List<String>, val paused: Boolean)
+
+data class DnsRecord(val id: String, val type: String, val name: String, val content: String, val proxied: Boolean)
+
 /**
  * The few Cloudflare API calls the installer needs, made with the user's own API token.
  * The token is only ever sent to [base]; it is never logged and never stored in clear text.
@@ -117,6 +122,47 @@ class CloudflareApi(
         }
     }
 
+    /** The domains of the account (needs Zone: Read). */
+    fun zones(): List<Zone> {
+        val out = mutableListOf<Zone>()
+        for (page in 1..5) {
+            val list = call("GET", "/zones?per_page=50&page=$page").optJSONArray("result") ?: break
+            for (i in 0 until list.length()) {
+                val z = list.getJSONObject(i)
+                val servers = z.optJSONArray("name_servers")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+                out += Zone(z.getString("id"), z.getString("name"), z.optString("status"), z.optJSONObject("plan")?.optString("name").orEmpty(), servers, z.optBoolean("paused"))
+            }
+            if (list.length() < 50) break
+        }
+        return out
+    }
+
+    private fun record(o: JSONObject) = DnsRecord(o.getString("id"), o.optString("type"), o.optString("name"), o.optString("content"), o.optBoolean("proxied"))
+
+    fun dnsRecords(zone: String): List<DnsRecord> {
+        val out = mutableListOf<DnsRecord>()
+        for (page in 1..5) {
+            val list = call("GET", "/zones/$zone/dns_records?per_page=100&page=$page").optJSONArray("result") ?: break
+            for (i in 0 until list.length()) out += record(list.getJSONObject(i))
+            if (list.length() < 100) break
+        }
+        return out
+    }
+
+    /** A proxied (orange cloud) A or AAAA record named [name] that points at [ip]. */
+    fun createProxiedRecord(zone: String, name: String, ip: String): DnsRecord {
+        val body = JSONObject().put("type", if (ip.contains(':')) "AAAA" else "A").put("name", name).put("content", ip)
+            .put("proxied", true).put("ttl", 1).put("comment", "NetFusion")
+        return record(call("POST", "/zones/$zone/dns_records", body).getJSONObject("result"))
+    }
+
+    fun deleteRecord(zone: String, id: String) { call("DELETE", "/zones/$zone/dns_records/$id") }
+
+    /** A zone setting such as "ssl" or "websockets", as the text Cloudflare uses ("full", "on", ...). */
+    fun setting(zone: String, name: String): String = call("GET", "/zones/$zone/settings/$name").optJSONObject("result")?.optString("value").orEmpty()
+
+    fun setSetting(zone: String, name: String, value: String) { call("PATCH", "/zones/$zone/settings/$name", JSONObject().put("value", value)) }
+
     fun enableWorkersDev(account: String, script: String) {
         call("POST", "/accounts/$account/workers/scripts/$script/subdomain", JSONObject().put("enabled", true).put("previews_enabled", false))
     }
@@ -128,6 +174,16 @@ class CloudflareApi(
     companion object {
         /** Marker code: the token works but may not read analytics. */
         const val ANALYTICS_DENIED = -403
+
+        /** Like [explain], for the domain, DNS and settings calls of the CDN mode. */
+        fun explainCdn(e: Exception, persian: Boolean): String {
+            fun t(en: String, fa: String) = if (persian) fa else en
+            if (e is CloudflareException && (e.status == 401 || e.status == 403 || e.code == 10000 || e.code == 9109 || e.code == 1000)) {
+                return t("Cloudflare refused this step (${e.message}). Create the token again with the button above: it needs Zone Read, DNS Edit and Zone Settings Edit.",
+                    "کلودفلر این مرحله را قبول نکرد (${e.message}). توکن را دوباره با دکمه‌ی بالا بسازید: باید Zone Read، DNS Edit و Zone Settings Edit داشته باشد.")
+            }
+            return explain(e, persian)
+        }
 
         /** A message the user can act on, for the errors people actually hit. */
         fun explain(e: Exception, persian: Boolean): String {

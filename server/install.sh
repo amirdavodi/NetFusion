@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # NetFusion: set up your own VPN server (Xray, VLESS + Reality) in one step, then print a link for the app.
 #   curl -fsSL https://raw.githubusercontent.com/amirdavodi/NetFusion/main/server/install.sh | sudo bash
+# It also prepares a Cloudflare CDN way in (WebSocket + TLS on ports 8443, 2053, 2083, 2087, 2096) for the app's CDN mode.
 # Needs: a Linux server you control (Ubuntu or Debian), run as root. It changes nothing else on the server.
 # Options (environment variables): PORT (default 443), SNI (default www.microsoft.com: any big site with TLS 1.3).
 # Safe to run again: it keeps the same keys and prints the same link.
@@ -74,6 +75,18 @@ fi
 # shellcheck disable=SC1090
 . "$ENVFILE"
 
+# The Cloudflare CDN way in (used when the app puts a Cloudflare domain in front of this server): VLESS over WebSocket and
+# TLS on the HTTPS ports Cloudflare proxies. Cloudflare in "Full" mode accepts this self-signed certificate. The path is
+# derived from the UUID, exactly as the app derives it, so the app needs nothing else from the server.
+CDN_PORTS="8443,2053,2083,2087,2096"
+WSPATH="/nf$(printf 'nf-cdn:%s' "$UUID" | sha256sum | cut -c1-16)"
+if [ ! -f "$DIR/nf-cdn.key" ] || [ ! -f "$DIR/nf-cdn.crt" ]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -keyout "$DIR/nf-cdn.key" -out "$DIR/nf-cdn.crt" -subj "/CN=netfusion-origin" >/dev/null 2>&1 \
+    || { echo "Could not create the certificate for the CDN port."; exit 1; }
+fi
+chmod 644 "$DIR/nf-cdn.key" "$DIR/nf-cdn.crt" # Xray runs as an unprivileged user and must read them
+
 [ -f "$CFG" ] && ! grep -q netfusion-server "$CFG" && cp "$CFG" "$CFG.before-netfusion"
 cat > "$CFG" <<JSON
 {
@@ -95,6 +108,18 @@ cat > "$CFG" <<JSON
         "privateKey": "$PRIV",
         "shortIds": ["$SID"]
       }
+    },
+    "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"] }
+  }, {
+    "listen": "0.0.0.0",
+    "port": "$CDN_PORTS",
+    "protocol": "vless",
+    "settings": { "clients": [{ "id": "$UUID" }], "decryption": "none" },
+    "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "tlsSettings": { "alpn": ["http/1.1"], "certificates": [{ "certificateFile": "$DIR/nf-cdn.crt", "keyFile": "$DIR/nf-cdn.key" }] },
+      "wsSettings": { "path": "$WSPATH" }
     },
     "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"] }
   }],
@@ -123,13 +148,15 @@ if command -v ss >/dev/null 2>&1 && ! ss -ltn | grep -q ":$PORT "; then
 fi
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "$PORT/tcp" >/dev/null && echo "ufw: opened $PORT/tcp"
+  for p in 8443 2053 2083 2087 2096; do ufw allow "$p/tcp" >/dev/null; done && echo "ufw: opened the CDN ports ($CDN_PORTS)"
 fi
 
 IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 LINK="vless://$UUID@$IP:$PORT?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$SNI&fp=chrome&pbk=$PUB&sid=$SID&type=tcp#NetFusion-$IP"
 echo
 echo "Your server is running (Xray, VLESS + Reality, port $PORT)."
-echo "If your hosting company has its own firewall (a web panel), open TCP port $PORT there too."
+echo "The Cloudflare CDN way in is ready on ports $CDN_PORTS."
+echo "If your hosting company has its own firewall (a web panel), open TCP port $PORT and $CDN_PORTS there too."
 if [ -n "${NF_APP:-}" ]; then
   # Started by the NetFusion app over SSH: the app reads this one line and adds the server by itself.
   echo "NETFUSION_LINK=$LINK"

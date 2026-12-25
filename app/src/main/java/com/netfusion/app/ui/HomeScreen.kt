@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.netfusion.app.cdn.Cdn
+import com.netfusion.app.cdn.runCdnScan
 import com.netfusion.app.data.Store
 import com.netfusion.app.radar.currentNetwork
 import com.netfusion.app.xray.SiteResult
@@ -28,7 +30,9 @@ import com.netfusion.app.xray.XrayVpn
 import com.netfusion.app.xray.SpeedResult
 import com.netfusion.app.xray.runSiteTests
 import com.netfusion.app.xray.runSpeedTest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private var autoTried = false
 
@@ -42,15 +46,34 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf<SpeedResult?>(null) }
     var measuring by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanText by remember { mutableStateOf("") }
 
     fun begin() = context.startForegroundService(Intent(context, XrayVpn::class.java))
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) begin()
     }
     val on = status == "on" || status == "starting"
+    fun connect() { sites = null; val ask = VpnService.prepare(context); if (ask != null) permission.launch(ask) else begin() }
     fun toggle() {
-        if (on) context.startService(Intent(context, XrayVpn::class.java).setAction(XrayVpn.STOP))
-        else { sites = null; val ask = VpnService.prepare(context); if (ask != null) permission.launch(ask) else begin() }
+        val cdnNow = if (store.activeServer == Cdn.MARKER) store.cdn() else null
+        val netNow = currentNetwork(context)
+        when {
+            on -> context.startService(Intent(context, XrayVpn::class.java).setAction(XrayVpn.STOP))
+            scanning -> {}
+            // CDN mode and nothing measured for this network yet: measure first (it must happen outside the VPN), then connect.
+            cdnNow != null && netNow != null && store.cdnRoutes(netNow.key).isEmpty() -> {
+                scanning = true; scanText = ""
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        runCdnScan(context, store, cdnNow, { p -> scanText = "${p.done}/${p.total}" })
+                    }
+                    scanning = false
+                    connect()
+                }
+            }
+            else -> connect()
+        }
     }
 
     // Auto-connect: once per app start, and only when the system VPN permission was already granted.
@@ -60,9 +83,11 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
     }
 
     val server = store.activeServerLink()
+    val cdn = if (store.activeServer == Cdn.MARKER) store.cdn() else null
     val here = currentNetwork(context)
-    val best = if (server != null) null else here?.let { fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
-    val color = when (status) { "on" -> Green; "starting" -> Amber; "failed" -> Red; else -> Muted }
+    val cdnBest = if (cdn != null) here?.let { store.cdnRoutes(it.key).firstOrNull() } else null
+    val best = if (server != null || cdn != null) null else here?.let { fromJson(store.radar(it.key)).firstOrNull { p -> p.ip != null } }
+    val color = when { scanning -> Amber; status == "on" -> Green; status == "starting" -> Amber; status == "failed" -> Red; else -> Muted }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -82,7 +107,7 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
             }
         }
         Text(
-            when (status) {
+            if (scanning) tr("Scanning your network…", "در حال اسکن شبکه شما…") else when (status) {
                 "on" -> tr("Connected", "متصل")
                 "starting" -> tr("Connecting…", "در حال اتصال…")
                 "failed" -> tr("Could not connect", "وصل نشد")
@@ -95,9 +120,17 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
         }
         if (status == "failed") Text(VpnState.detail, color = Red, textAlign = TextAlign.Center)
 
+        if (scanning) Note(tr("Measuring the cleanest Cloudflare addresses for this network, about a minute. $scanText", "در حال اندازه‌گیری تمیزترین آی‌پی‌های کلودفلر برای این شبکه، حدود یک دقیقه. $scanText"))
         Card {
-            Title(if (server != null) tr("Server", "سرور") else tr("Route", "مسیر"))
+            Title(if (server != null || cdn != null) tr("Server", "سرور") else tr("Route", "مسیر"))
             when {
+                cdn != null && !on -> {
+                    Note(tr("Cloudflare CDN  ·  ${cdn.host}", "CDN کلودفلر  ·  ${cdn.host}"))
+                    if (cdnBest != null) Note(tr("Best for ${here?.label}: ${cdnBest.ip}:${cdnBest.port} (open ${cdnBest.openMs} ms, tunnel ${cdnBest.tunnelMs} ms)",
+                        "بهترین برای ${here?.label}: ${cdnBest.ip}:${cdnBest.port} (باز شدن ${cdnBest.openMs} میلی‌ثانیه، تونل ${cdnBest.tunnelMs} میلی‌ثانیه)"))
+                    else Note(tr("Nothing measured for ${here?.label ?: "this network"} yet. The first connection measures it by itself (about a minute).",
+                        "برای ${here?.label ?: "این شبکه"} هنوز چیزی اندازه‌گیری نشده. اولین اتصال خودش اندازه‌گیری می‌کند (حدود یک دقیقه)."))
+                }
                 server != null && !on -> Note(tr("Server: ", "سرور: ") + "${server.label}  ·  ${server.host}:${server.port}")
                 on && VpnState.route.isNotEmpty() ->
                     Note(tr("In use: ", "در استفاده: ") + VpnState.route + (if (VpnState.network.isNotEmpty()) "  ·  ${VpnState.network}" else ""))

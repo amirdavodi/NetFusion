@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * The password lives only in this screen's memory for the length of one login.
  */
 @Composable
-fun SshSetupCard(store: Store, onAdded: () -> Unit) {
+fun SshSetupCard(store: Store, onAdded: () -> Unit, activate: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val fa = LocalPersian.current
@@ -87,7 +87,7 @@ fun SshSetupCard(store: Store, onAdded: () -> Unit) {
                 is SshResult.Done -> {
                     val s = parseVless(r.link)
                     store.addServers(listOf(s))
-                    store.activeServer = s.raw
+                    if (activate) store.activeServer = s.raw
                     password = ""; failed = false
                     message = t("Done. The server is installed and added. Open Home and connect.",
                         "انجام شد. سرور نصب و اضافه شد. به «خانه» بروید و وصل شوید.")

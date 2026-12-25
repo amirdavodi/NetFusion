@@ -98,11 +98,22 @@ jobs:
           echo "NF_SSH_TEST=1" >> "$GITHUB_ENV"
           echo "NF_SSH_PASS=nf-Test-pass-123" >> "$GITHUB_ENV"
           echo "NF_SSH_FPS=$FPS" >> "$GITHUB_ENV"
+      - name: Install a real server with server/install.sh (for the CDN end-to-end test)
+        # Runs the real installer on this throwaway runner. If it fails, the end-to-end test is skipped and the log says so.
+        continue-on-error: true
+        run: |
+          set -eo pipefail
+          sudo NF_APP=1 bash server/install.sh | sed -E 's/NETFUSION_LINK=.*/NETFUSION_LINK=<hidden>/'
+          for p in 443 8443 2053 2083 2087 2096; do ss -ltn | grep ":$p "; done
+          echo "NF_XRAY_UUID=$(sudo grep '^UUID=' /usr/local/etc/xray/netfusion-server.env | cut -d= -f2)" >> "$GITHUB_ENV"
       - name: Test and build the debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - name: Show whether the SSH test really ran
+      - name: Xray log (only when something failed)
+        if: failure()
+        run: sudo journalctl -u xray -n 30 --no-pager || true
+      - name: Show whether the SSH and CDN tests really ran
         if: always()
-        run: grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Ssh*.xml || true
+        run: grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Ssh*.xml app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Cdn*.xml || true
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

@@ -1,6 +1,10 @@
 package com.netfusion.app.data
 
 import android.content.Context
+import com.netfusion.app.cdn.CdnConfig
+import com.netfusion.app.cdn.CdnRoute
+import com.netfusion.app.cdn.routesFromJson
+import com.netfusion.app.cdn.routesToJson
 import com.netfusion.app.servers.ServerLink
 import com.netfusion.app.servers.parseVless
 import java.util.Locale
@@ -123,6 +127,14 @@ class Store(context: Context) {
         if (activeServerLink() == null) activeServer = fresh.first().raw
         return fresh.size
     }
+
+    /** The Cloudflare CDN set up in the user's own account (null: not set up). */
+    fun cdn(): CdnConfig? = CdnConfig.fromJson(p.getString("cdn", null))
+    fun setCdn(c: CdnConfig?) = p.edit().apply { if (c == null) remove("cdn") else putString("cdn", c.toJson()) }.apply()
+
+    /** The CDN routes the radar measured on one network (Wi-Fi, or one operator), best first. */
+    fun cdnRoutes(networkKey: String): List<CdnRoute> = routesFromJson(p.getString("cdn_routes_$networkKey", null))
+    fun setCdnRoutes(networkKey: String, routes: List<CdnRoute>) = p.edit().putString("cdn_routes_$networkKey", routesToJson(routes)).apply()
 
     /** SSH host keys the user confirmed: "host:port" -> `SHA256:` fingerprint. Public information, not a secret. */
     fun pinnedHostKey(hostPort: String): String? = p.getString("ssh_key_$hostPort", null)

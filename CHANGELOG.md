@@ -45,3 +45,10 @@
 - The password is used for that one login only (never saved, never on a command line). The server's SSH key must be confirmed once, is remembered, and a changed key stops the login.
 - server/install.sh prints one machine-readable line when the app runs it, and never waits for a question.
 - Tests: SSH host-key, wrong-password, sudo and link hand-over are tested against a real OpenSSH server in CI.
+
+## 0.17.0
+- Cloudflare CDN mode: the server (server/install.sh) also listens on the five HTTPS ports Cloudflare proxies (WebSocket + TLS, self-signed certificate for Cloudflare "Full"); the app puts it behind the user's own domain through Cloudflare's API.
+- Servers -> Cloudflare CDN: token (the Cloudflare page opens with the 3 permissions ticked), domain (asked only when there are several, with the best choice and why), server, one button. Zone SSL mode is changed to Full only after the user agrees, and every change is read back.
+- CDN radar: about 150 Cloudflare addresses from the official ranges are measured on the network in use (Wi-Fi or this operator) with a real request through the tunnel, then the best 12 on all five ports; the best 20 are kept per network.
+- Connecting in CDN mode uses the best route and moves to the next one by itself if it fails the end-to-end check. The first connection on a new network measures it automatically.
+- Tests: the real installer and a real Xray are run in CI and the app's tunnel probe is checked against all five CDN ports.
