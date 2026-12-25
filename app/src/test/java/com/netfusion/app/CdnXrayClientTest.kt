@@ -38,7 +38,7 @@ class CdnXrayClientTest {
         // The server's certificate is self-signed (Cloudflare accepts it in "Full" mode); here the client talks to it directly.
         json.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings").also {
             // Current Xray no longer honors allowInsecure: trust exactly this certificate by its SHA-256 instead.
-            it.put("allowInsecure", true); it.put("pinnedPeerCertSha256", certSha256())
+            it.put("pinnedPeerCertSha256", certSha256())
         }
         val file = File.createTempFile("xray-client", ".json").also { it.writeText(json.toString()); it.deleteOnExit() }
         val process = ProcessBuilder(xray, "run", "-c", file.absolutePath).redirectErrorStream(true).start()
