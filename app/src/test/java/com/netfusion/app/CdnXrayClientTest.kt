@@ -67,4 +67,44 @@ class CdnXrayClientTest {
     @Test fun everyCdnPortWorksThroughTheClient() = Cdn.PORTS.forEachIndexed { i, p -> assertEquals("port $p", 204, fetch204(fragment = true, socksPort = 10820 + i, port = p)) }
 
     @Test fun muxCarriesManyParallelRequestsOverTheCdnPath() = assertEquals(204, fetch204(fragment = false, socksPort = 10840, mux = true, parallel = 12))
+
+    /** Name lookups the way the phone does them: UDP port 53 goes to Xray's dns-out (FakeDNS first, then DNS over TCP through the tunnel). */
+    @Test fun nameLookupsThroughTheClientAnswer() {
+        val link = parseVless(Cdn.link(uuid, "nf-test.example.com", "127.0.0.1", 8443))
+        val json = JSONObject(XrayConfig.vpnServer(link, "127.0.0.1", false, null, mux = true))
+        json.put("inbounds", JSONArray().put(JSONObject().put("tag", "dns-in").put("listen", "127.0.0.1").put("port", 15353)
+            .put("protocol", "dokodemo-door").put("settings", JSONObject().put("address", "8.8.8.8").put("port", 53).put("network", "udp"))))
+        json.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings").put("pinnedPeerCertSha256", certSha256())
+        val file = File.createTempFile("xray-dns", ".json").also { it.writeText(json.toString()); it.deleteOnExit() }
+        val process = ProcessBuilder(xray, "run", "-c", file.absolutePath).redirectErrorStream(true).start()
+        val log = StringBuilder()
+        Thread { process.inputStream.bufferedReader().forEachLine { synchronized(log) { log.appendLine(it) } } }.also { it.isDaemon = true }.start()
+        try {
+            Thread.sleep(2500)
+            val report = StringBuilder()
+            var bad = 0
+            for (name in listOf("connectivitycheck.gstatic.com", "speed.hetzner.de", "proof.ovh.net", "example.org")) for (type in listOf(1, 28)) {
+                val answers = query(name, type)
+                report.appendLine("$name type=$type -> $answers")
+                if (type == 1 && (answers ?: 0) <= 0) bad++
+            }
+            if (bad > 0) fail("$bad name(s) got no A answer through the client\n$report--- xray ---\n" + synchronized(log) { log.toString().takeLast(1500) })
+        } finally { process.destroy() }
+    }
+
+    /** Number of answer records (or null on timeout) for a UDP query to the local forwarder. */
+    private fun query(name: String, type: Int): Int? {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0))
+        name.split('.').forEach { out.write(it.length); out.write(it.toByteArray()) }
+        out.write(0); out.write(byteArrayOf(0, type.toByte(), 0, 1))
+        val data = out.toByteArray()
+        java.net.DatagramSocket().use { socket ->
+            socket.soTimeout = 8_000
+            socket.send(java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName("127.0.0.1"), 15353))
+            val buf = ByteArray(512)
+            val reply = java.net.DatagramPacket(buf, buf.size)
+            return try { socket.receive(reply); ((buf[6].toInt() and 0xff) shl 8) or (buf[7].toInt() and 0xff) } catch (e: Exception) { null }
+        }
+    }
 }
