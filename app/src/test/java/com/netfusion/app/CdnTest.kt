@@ -25,6 +25,20 @@ class CdnTest {
         assertEquals("nf-abc12.example.com", parseVless(Cdn.link(uuid, "nf-abc12.example.com", null, 2053)).host)
     }
 
+    @Test fun theVpnConfigOffersOnlyHttp11SoTheWebSocketUpgradeWorks() {
+        val link = parseVless(Cdn.link(uuid, "nf-abc12.example.com", "104.16.1.1", 2053))
+        val config = org.json.JSONObject(com.netfusion.app.xray.XrayConfig.vpnServer(link, "104.16.1.1", true))
+        val proxy = config.getJSONArray("outbounds").getJSONObject(0)
+        val stream = proxy.getJSONObject("streamSettings")
+        assertEquals("ws", stream.getString("network")); assertEquals("tls", stream.getString("security"))
+        val tls = stream.getJSONObject("tlsSettings")
+        assertEquals("nf-abc12.example.com", tls.getString("serverName"))
+        assertEquals("""["http/1.1"]""", tls.getJSONArray("alpn").toString())
+        val ws = stream.getJSONObject("wsSettings")
+        assertEquals("/nf543498c324f91af5", ws.getString("path"))
+        assertEquals("nf-abc12.example.com", ws.getJSONObject("headers").getString("Host"))
+    }
+
     @Test fun tokenUrlAsksForExactlyTheThreePermissions() {
         val u = Cdn.tokenUrl()
         assertTrue(u.startsWith("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys="))

@@ -54,9 +54,12 @@ object Cdn {
     /** The WebSocket path of the server's CDN inbound. Derived from the UUID, so the app and the script need no extra state. */
     fun path(uuid: String): String = "/nf" + sha256Hex("nf-cdn:" + uuid.lowercase()).take(16)
 
-    /** A normal VLESS link that reaches the CDN inbound through [ip] (null: by name, with the phone's own DNS). */
+    /**
+     * A normal VLESS link that reaches the CDN inbound through [ip] (null: by name, with the phone's own DNS).
+     * alpn=http/1.1 is required: a WebSocket cannot be upgraded over the HTTP/2 that Cloudflare would otherwise pick.
+     */
     fun link(uuid: String, host: String, ip: String?, port: Int): String =
-        "vless://$uuid@${ip ?: host}:$port?encryption=none&security=tls&sni=$host&fp=chrome&type=ws&host=$host" +
+        "vless://$uuid@${ip ?: host}:$port?encryption=none&security=tls&sni=$host&fp=chrome&alpn=http/1.1&type=ws&host=$host" +
             "&path=${URLEncoder.encode(path(uuid), "UTF-8")}#NF-CDN-${ip ?: "dns"}-$port"
 
     /** Opens Cloudflare's "create token" page with exactly the three permissions the app needs already ticked. */

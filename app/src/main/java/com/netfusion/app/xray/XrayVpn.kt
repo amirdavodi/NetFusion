@@ -57,14 +57,16 @@ class XrayVpn : VpnService() {
             }
             best + parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, null, com.netfusion.app.cdn.Cdn.PORTS.first()))
         } else listOf(server)
-        var lastError = "unknown error"
+        // Keep every attempt's reason: the last one alone (usually the plain-name fallback) would hide why the best routes failed.
+        val errors = mutableListOf<String>()
+        if (cdn != null && here == null) errors += "no network was found to pick routes for"
         for ((i, attempt) in attempts.withIndex()) {
             if (i > 0) teardown()
             val error = tryOnce(store, attempt, here?.label.orEmpty())
             if (error == null) return
-            lastError = error
+            errors += (if (attempts.size > 1 && attempt != null) "${attempt.host}:${attempt.port}: " else "") + error.take(160)
         }
-        fail(lastError)
+        fail(errors.joinToString("\n"))
     }
 
     /** One connection attempt. Returns null when the VPN is up and passed the end-to-end check, otherwise the reason. */

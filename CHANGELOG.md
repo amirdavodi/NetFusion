@@ -52,3 +52,7 @@
 - CDN radar: about 150 Cloudflare addresses from the official ranges are measured on the network in use (Wi-Fi or this operator) with a real request through the tunnel, then the best 12 on all five ports; the best 20 are kept per network.
 - Connecting in CDN mode uses the best route and moves to the next one by itself if it fails the end-to-end check. The first connection on a new network measures it automatically.
 - Tests: the real installer and a real Xray are run in CI and the app's tunnel probe is checked against all five CDN ports.
+
+## 0.17.1
+- CDN mode: the VPN's TLS now offers only HTTP/1.1 (alpn). Without it Cloudflare can pick HTTP/2, where a WebSocket cannot be upgraded; the radar already forced HTTP/1.1, which is why it measured working routes while the VPN did not connect.
+- When a connection fails, the message now lists the reason for every route that was tried, not only the last one.
