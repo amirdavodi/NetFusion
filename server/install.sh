@@ -15,8 +15,19 @@ ENVFILE="$DIR/netfusion-server.env"
 
 case "$PORT" in ''|*[!0-9]*) echo "PORT must be a number."; exit 1;; esac
 [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || { echo "PORT must be between 1 and 65535."; exit 1; }
-command -v curl >/dev/null 2>&1 || { apt-get update -y >/dev/null 2>&1 && apt-get install -y curl >/dev/null 2>&1; }
-command -v openssl >/dev/null 2>&1 || { apt-get install -y openssl >/dev/null 2>&1 || true; }
+# Xray's official installer needs unzip, curl and openssl. Install what is missing (the package list may be stale).
+NEED=""
+for tool in curl unzip openssl; do command -v "$tool" >/dev/null 2>&1 || NEED="$NEED $tool"; done
+if [ -n "$NEED" ]; then
+  echo "Installing:$NEED"
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -y >/dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    apt-get install -y $NEED || { echo "Could not install:$NEED. Run: apt-get update && apt-get install -y$NEED"; exit 1; }
+  else
+    echo "Install these first, then run this again:$NEED"; exit 1
+  fi
+fi
 
 # The port may already be used by another program (a web server, an old VPN). Name it instead of failing later.
 if command -v ss >/dev/null 2>&1; then
