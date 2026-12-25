@@ -106,6 +106,7 @@ jobs:
           sudo NF_APP=1 bash server/install.sh | sed -E 's/NETFUSION_LINK=.*/NETFUSION_LINK=<hidden>/'
           for p in 443 8443 2053 2083 2087 2096; do ss -ltn | grep ":$p "; done
           echo "NF_XRAY_UUID=$(sudo grep '^UUID=' /usr/local/etc/xray/netfusion-server.env | cut -d= -f2)" >> "$GITHUB_ENV"
+          echo "NF_CDN_CERT_SHA256=$(sudo openssl x509 -in /usr/local/etc/xray/nf-cdn.crt -outform DER | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Test and build the debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Xray log (only when something failed)

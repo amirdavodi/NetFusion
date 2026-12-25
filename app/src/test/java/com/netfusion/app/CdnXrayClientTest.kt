@@ -25,12 +25,9 @@ class CdnXrayClientTest {
     private val uuid = System.getenv("NF_XRAY_UUID").orEmpty()
     private val xray = "/usr/local/bin/xray"
 
-    @Before fun only() = assumeTrue("needs the Xray that CI installs", uuid.isNotEmpty() && File(xray).exists())
+    @Before fun only() = assumeTrue("needs the Xray that CI installs", uuid.isNotEmpty() && File(xray).exists() && System.getenv("NF_CDN_CERT_SHA256").orEmpty().isNotEmpty())
 
-    private fun certSha256(): String {
-        val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(File("/usr/local/etc/xray/nf-cdn.crt").inputStream())
-        return java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
-    }
+    private fun certSha256(): String = System.getenv("NF_CDN_CERT_SHA256").orEmpty()
 
     private fun fetch204(fragment: Boolean, socksPort: Int, port: Int = 8443): Int {
         val link = parseVless(Cdn.link(uuid, "nf-test.example.com", "127.0.0.1", port))
