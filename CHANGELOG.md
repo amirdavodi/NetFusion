@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.3
+- CDN mode no longer fragments the TLS hello (it made the route fail to connect; reports say Iran's DPI reassembles fragments).
+- CDN mode multiplexes connections over one WebSocket (mux) so a fresh connection no longer pays a full TLS+WebSocket handshake through the CDN. A real-client CI test sends 12 parallel requests through it.
+
 ## 0.17.2
 - Fix: the newest Xray (26.x, which every build embeds) removed the old `vnext` VLESS format and `headers.Host`. The app now writes the flat format, so every mode (Reality, CDN) loads in the current core.
 - A real Xray client is run in CI with the config the app generates against the real server (all CDN ports, with and without TLS fragments).

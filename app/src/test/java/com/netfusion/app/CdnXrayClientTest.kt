@@ -29,9 +29,9 @@ class CdnXrayClientTest {
 
     private fun certSha256(): String = System.getenv("NF_CDN_CERT_SHA256").orEmpty()
 
-    private fun fetch204(fragment: Boolean, socksPort: Int, port: Int = 8443): Int {
+    private fun fetch204(fragment: Boolean, socksPort: Int, port: Int = 8443, mux: Boolean = false, parallel: Int = 1): Int {
         val link = parseVless(Cdn.link(uuid, "nf-test.example.com", "127.0.0.1", port))
-        val json = JSONObject(XrayConfig.vpnServer(link, "127.0.0.1", fragment, null))
+        val json = JSONObject(XrayConfig.vpnServer(link, "127.0.0.1", fragment, null, mux = mux))
         json.put("inbounds", JSONArray().put(JSONObject().put("tag", "socks").put("listen", "127.0.0.1").put("port", socksPort)
             .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
             .put("sniffing", JSONObject().put("enabled", true).put("destOverride", JSONArray().put("http").put("tls").put("fakedns")))))
@@ -50,9 +50,13 @@ class CdnXrayClientTest {
                 if (runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", socksPort), 300) } }.isSuccess) break
                 Thread.sleep(200)
             }
-            val connection = URL("http://connectivitycheck.gstatic.com/generate_204").openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))) as HttpURLConnection
-            connection.connectTimeout = 15_000; connection.readTimeout = 15_000
-            return try { connection.responseCode } catch (e: Exception) { fail("no answer through the client (fragment=$fragment): $e\n--- xray ---\n" + synchronized(log) { log.toString().takeLast(1500) }); -1 }
+            val codes = (1..parallel).map { java.util.concurrent.CompletableFuture.supplyAsync {
+                val connection = URL("http://connectivitycheck.gstatic.com/generate_204").openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))) as HttpURLConnection
+                connection.connectTimeout = 15_000; connection.readTimeout = 15_000
+                try { connection.responseCode } catch (e: Exception) { -1 }
+            } }.map { it.get() }
+            if (codes.any { it != 204 }) fail("no answer through the client (fragment=$fragment mux=$mux): $codes\n--- xray ---\n" + synchronized(log) { log.toString().takeLast(1500) })
+            return 204
         } finally { process.destroy() }
     }
 
@@ -61,4 +65,6 @@ class CdnXrayClientTest {
     @Test fun theConfigTheAppBuildsCarriesTrafficWithFragments() = assertEquals(204, fetch204(fragment = true, socksPort = 10812))
 
     @Test fun everyCdnPortWorksThroughTheClient() = Cdn.PORTS.forEachIndexed { i, p -> assertEquals("port $p", 204, fetch204(fragment = true, socksPort = 10820 + i, port = p)) }
+
+    @Test fun muxCarriesManyParallelRequestsOverTheCdnPath() = assertEquals(204, fetch204(fragment = false, socksPort = 10840, mux = true, parallel = 12))
 }

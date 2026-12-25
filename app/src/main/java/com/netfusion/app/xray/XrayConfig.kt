@@ -91,8 +91,11 @@ object XrayConfig {
         common(outbounds(install, route, earlyData), tunInbound(), log, dns).toString()
 
     /** The VPN through a normal VLESS server instead of the Worker. */
-    fun vpnServer(link: ServerLink, address: String, fragment: Boolean, log: String? = null, dns: List<String> = DEFAULT_DNS): String =
-        common(withTail(JSONArray().put(serverProxy(link, address, fragment)), fragment && link.security == "tls"), tunInbound(), log, dns).toString()
+    fun vpnServer(link: ServerLink, address: String, fragment: Boolean, log: String? = null, dns: List<String> = DEFAULT_DNS, mux: Boolean = false): String =
+        common(withTail(JSONArray().put(serverProxy(link, address, fragment).also { if (mux) it.put("mux", muxSettings()) }), fragment && link.security == "tls"), tunInbound(), log, dns).toString()
+
+    /** Many connections share one WebSocket: a fresh connection no longer pays for a new TLS + WebSocket handshake through the CDN. */
+    fun muxSettings() = JSONObject().put("enabled", true).put("concurrency", 8).put("xudpConcurrency", 16).put("xudpProxyUDP443", "reject")
 
     private fun tunInbound() = arr(
         JSONObject().put("tag", "tun").put("port", 0).put("protocol", "tun")

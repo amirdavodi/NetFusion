@@ -49,6 +49,7 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
                 Switch(checked = fragment, onCheckedChange = { fragment = it; store.fragment = it })
                 Text(tr("Fragment the TLS hello (helps against filtering)", "تکه‌تکه کردن TLS (برای عبور از فیلتر)"), color = White)
             }
+            Note(tr("Not used in Cloudflare CDN mode: it made that route fail to connect.", "در حالت CDN کلودفلر استفاده نمی‌شود: باعث وصل نشدن این مسیر می‌شد."))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = early, onCheckedChange = { early = it; store.earlyData = it })
                 Text(tr("Faster connection setup (early data)", "اتصال سریع‌تر (early data)"), color = White)

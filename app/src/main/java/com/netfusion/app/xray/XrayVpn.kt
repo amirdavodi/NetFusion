@@ -102,7 +102,10 @@ class XrayVpn : VpnService() {
             val log = File(filesDir, "xray.log").also { it.delete() }.absolutePath
             // Xray's own sockets must stay outside the VPN, or they would loop into it.
             val protector = object : Protector { override fun protect(fd: Long) = this@XrayVpn.protect(fd.toInt()) }
-            val config = if (server != null) XrayConfig.vpnServer(server, address, store.fragment, log, dns)
+            val config = if (server != null) XrayConfig.vpnServer(server, address,
+                // CDN mode: Iran's DPI reassembles fragmented TLS hellos (net4people/bbs#628) and fragmenting made this route never connect, so it stays off here.
+                fragment = store.fragment && store.activeServer != com.netfusion.app.cdn.Cdn.MARKER, log = log, dns = dns,
+                mux = store.activeServer == com.netfusion.app.cdn.Cdn.MARKER)
                 else XrayConfig.vpn(install!!, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION)
             Nfxray.start(config, pfd.fd.toLong(), protector)
         } catch (e: Exception) {
