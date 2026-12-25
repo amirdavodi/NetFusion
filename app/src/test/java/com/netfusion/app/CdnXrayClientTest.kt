@@ -27,6 +27,11 @@ class CdnXrayClientTest {
 
     @Before fun only() = assumeTrue("needs the Xray that CI installs", uuid.isNotEmpty() && File(xray).exists())
 
+    private fun certSha256(): String {
+        val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(File("/usr/local/etc/xray/nf-cdn.crt").inputStream())
+        return java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
+    }
+
     private fun fetch204(fragment: Boolean, socksPort: Int, port: Int = 8443): Int {
         val link = parseVless(Cdn.link(uuid, "nf-test.example.com", "127.0.0.1", port))
         val json = JSONObject(XrayConfig.vpnServer(link, "127.0.0.1", fragment, null))
@@ -34,7 +39,10 @@ class CdnXrayClientTest {
             .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false))
             .put("sniffing", JSONObject().put("enabled", true).put("destOverride", JSONArray().put("http").put("tls").put("fakedns")))))
         // The server's certificate is self-signed (Cloudflare accepts it in "Full" mode); here the client talks to it directly.
-        json.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings").put("allowInsecure", true)
+        json.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings").also {
+            // Current Xray no longer honors allowInsecure: trust exactly this certificate by its SHA-256 instead.
+            it.put("allowInsecure", true); it.put("pinnedPeerCertSha256", certSha256())
+        }
         val file = File.createTempFile("xray-client", ".json").also { it.writeText(json.toString()); it.deleteOnExit() }
         val process = ProcessBuilder(xray, "run", "-c", file.absolutePath).redirectErrorStream(true).start()
         val log = StringBuilder()
