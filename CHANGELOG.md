@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.17.8
+- CDN mode on a network where the radar measured that every Cloudflare route stalls on a real download now connects through the user's own direct server (Reality) first, instead of a green but empty CDN tunnel. Research: Cloudflare's community and reports describe carriers (IR-MCI seen at ~63-67 KB) cutting Cloudflare flows after a few tens of KB, whatever the transport.
+
 ## 0.17.7
 - Server setup can get a real Let's Encrypt certificate for the CDN host name (HTTP-01 through Cloudflare's proxy, auto-renewing); the CDN screen has a card for it. If issuing fails, the self-signed certificate stays.
 

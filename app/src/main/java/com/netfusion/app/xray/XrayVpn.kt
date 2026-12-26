@@ -52,10 +52,14 @@ class XrayVpn : VpnService() {
         // CDN mode: the three best routes measured on this network, then the plain name as the last resort. If a route
         // does not pass the end-to-end check below, the next one is tried by itself.
         val attempts: List<ServerLink?> = if (cdn != null) {
-            val best = here?.let { store.cdnRoutes(it.key) }.orEmpty().take(3).map { r ->
-                parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, r.ip, r.port))
-            }
-            best + parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, null, com.netfusion.app.cdn.Cdn.PORTS.first()))
+            val saved = here?.let { store.cdnRoutes(it.key) }.orEmpty()
+            val best = saved.take(3).map { r -> parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, r.ip, r.port)) }
+            val viaCdn = best + parseVless(com.netfusion.app.cdn.Cdn.link(cdn.uuid, cdn.host, null, com.netfusion.app.cdn.Cdn.PORTS.first()))
+            // Measured on this very network: every route stalls on a real download (some carriers cut Cloudflare flows after
+            // ~65 KB). A "connected" CDN tunnel would then show a green button and load nothing, so the user's own direct
+            // server (Reality) goes first when there is one; the CDN routes stay as the fallback.
+            val direct = store.servers().firstOrNull { it.security == "reality" }
+            if (direct != null && saved.isNotEmpty() && saved.none { it.carriesDownloads } && saved.any { it.kbps == 0L }) listOf<ServerLink?>(direct) + viaCdn else viaCdn
         } else listOf(server)
         // Keep every attempt's reason: the last one alone (usually the plain-name fallback) would hide why the best routes failed.
         val errors = mutableListOf<String>()
