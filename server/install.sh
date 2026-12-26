@@ -46,7 +46,12 @@ fi
 
 if ! command -v xray >/dev/null 2>&1 && [ ! -x /usr/local/bin/xray ]; then
   echo "Installing Xray with its official installer..."
-  bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+  # NF_XRAY_ZIP (CI only): a pre-downloaded Xray zip, so the installer does not need GitHub's rate-limited API.
+  if [ -n "${NF_XRAY_ZIP:-}" ]; then
+    bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -l "$NF_XRAY_ZIP"
+  else
+    bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+  fi
 fi
 XRAY="$(command -v xray || echo /usr/local/bin/xray)"
 [ -x "$XRAY" ] || { echo "Xray was not installed. Install it by hand, then run this again."; exit 1; }

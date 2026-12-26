@@ -101,11 +101,15 @@ jobs:
       - name: Install a real server with server/install.sh (for the CDN end-to-end test)
         # Runs the real installer on this throwaway runner. GitHub's API sometimes answers 403 to the Xray installer, so retry;
         # if it still fails the job fails, because green would otherwise hide that the real-server tests were skipped.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eo pipefail
           ok=0
+          mkdir -p /tmp/xrayzip
+          for i in 1 2 3; do gh release download --repo XTLS/Xray-core --pattern Xray-linux-64.zip --dir /tmp/xrayzip --clobber && break; sleep 10; done
           for i in 1 2 3 4 5 6; do
-            if sudo PORT=9443 NF_APP=1 bash server/install.sh | sed -E 's/NETFUSION_LINK=.*/NETFUSION_LINK=<hidden>/'; then ok=1; break; fi
+            if sudo NF_XRAY_ZIP=/tmp/xrayzip/Xray-linux-64.zip PORT=9443 NF_APP=1 bash server/install.sh | sed -E 's/NETFUSION_LINK=.*/NETFUSION_LINK=<hidden>/'; then ok=1; break; fi
             echo "installer attempt $i failed, retrying"; sleep 20
           done
           [ "$ok" = 1 ]
