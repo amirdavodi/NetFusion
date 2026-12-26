@@ -20,18 +20,21 @@ data class CdnConfig(val zoneId: String, val zone: String, val host: String, val
 }
 
 /** One measured way in: a Cloudflare address and port, how long the connection took to open and a real request through the tunnel. */
-data class CdnRoute(val ip: String, val port: Int, val openMs: Long, val tunnelMs: Long) {
+data class CdnRoute(val ip: String, val port: Int, val openMs: Long, val tunnelMs: Long, val kbps: Long = -1) {
     /** Lower is better: opening the connection plus twice the time a real request took through the tunnel. */
     val score get() = openMs + 2 * tunnelMs
+
+    /** [kbps] is the speed of a real ~300 KB download through this route: -1 not measured, 0 it stalled, otherwise kilobit per second. */
+    val carriesDownloads get() = kbps > 0
 }
 
 fun routesToJson(routes: List<CdnRoute>): String = JSONArray().also { a ->
-    routes.forEach { a.put(JSONObject().put("ip", it.ip).put("port", it.port).put("open", it.openMs).put("tunnel", it.tunnelMs)) }
+    routes.forEach { a.put(JSONObject().put("ip", it.ip).put("port", it.port).put("open", it.openMs).put("tunnel", it.tunnelMs).put("kbps", it.kbps)) }
 }.toString()
 
 fun routesFromJson(text: String?): List<CdnRoute> = runCatching {
     val a = JSONArray(text ?: return emptyList())
-    (0 until a.length()).map { a.getJSONObject(it) }.map { CdnRoute(it.getString("ip"), it.getInt("port"), it.getLong("open"), it.getLong("tunnel")) }
+    (0 until a.length()).map { a.getJSONObject(it) }.map { CdnRoute(it.getString("ip"), it.getInt("port"), it.getLong("open"), it.getLong("tunnel"), it.optLong("kbps", -1)) }
 }.getOrDefault(emptyList())
 
 /** Pure logic of the Cloudflare CDN mode (unit tested). The server side lives in server/install.sh and must agree with [path]. */

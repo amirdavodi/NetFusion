@@ -104,7 +104,7 @@ fun CdnScreen(store: Store, secrets: SecretStore, onChanged: () -> Unit) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCdnScan(context, store, c, { p ->
-                    scanText = t("Measuring: step ${p.phase} of 2, ${p.done}/${p.total}, ${p.passed} working", "در حال اندازه‌گیری: مرحله ${p.phase} از ۲، ${p.done}/${p.total}، ${p.passed} مسیر سالم")
+                    scanText = t("Measuring: step ${p.phase} of 3${if (p.phase == 3) " (real downloads)" else ""}, ${p.done}/${p.total}, ${p.passed} working", "در حال اندازه‌گیری: مرحله ${p.phase} از ۳${if (p.phase == 3) " (دانلود واقعی)" else ""}، ${p.done}/${p.total}، ${p.passed} مسیر سالم")
                 })
             }
             if (result == null) {
@@ -290,8 +290,12 @@ fun CdnScreen(store: Store, secrets: SecretStore, onChanged: () -> Unit) {
                     if (scanning) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = Green, strokeWidth = 2.dp); Note(scanText.ifEmpty { tr("Starting…", "در حال شروع…") })
                     } else PrimaryButton(if (routes.isEmpty()) tr("Scan now", "اسکن کن") else tr("Scan again", "دوباره اسکن کن"), onClick = { scanNow() })
+                    if (!scanning && routes.isNotEmpty() && routes.none { it.carriesDownloads } && routes.any { it.kbps == 0L })
+                        Text(tr("No route carried a real download on this network: small requests pass, then the flow stalls. VPN traffic through the CDN will not work here; use the direct server (Reality) or try another network.",
+                            "هیچ مسیری روی این شبکه دانلود واقعی را نگه نداشت: درخواست‌های کوچک رد می‌شوند و بعد جریان متوقف می‌شود. ترافیک VPN از راه CDN اینجا کار نمی‌کند؛ از سرور مستقیم (Reality) استفاده کن یا شبکهٔ دیگری امتحان کن."), color = Red, fontSize = 12.sp)
                     routes.forEachIndexed { i, r ->
-                        Text("${i + 1}.  ${r.ip}:${r.port}  —  " + tr("open ${r.openMs} ms, tunnel ${r.tunnelMs} ms", "باز شدن ${r.openMs} میلی‌ثانیه، تونل ${r.tunnelMs} میلی‌ثانیه"),
+                        Text("${i + 1}.  ${r.ip}:${r.port}  —  " + tr("open ${r.openMs} ms, tunnel ${r.tunnelMs} ms", "باز شدن ${r.openMs} میلی‌ثانیه، تونل ${r.tunnelMs} میلی‌ثانیه") +
+                                when { r.carriesDownloads -> tr(", download ${r.kbps} kbit/s", "، دانلود ${r.kbps} کیلوبیت بر ثانیه"); r.kbps == 0L -> tr(", download STALLS", "، دانلود قطع می‌شود"); else -> "" },
                             color = if (i == 0) Green else White, fontSize = 13.sp)
                     }
                     if (routes.isNotEmpty() && !scanning) SecondaryButton(

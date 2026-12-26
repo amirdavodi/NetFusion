@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.17.6
+- The CDN radar now measures what matters. Field test: every route carried the tiny 204 reply and then stalled after ~80 KB (also with random names), so the old ranking picked routes that cannot carry traffic. Step 3 downloads ~300 KB through the 30 best routes; routes that deliver it come first (fastest first), stalling routes are marked, and if none delivers, the app says so instead of showing a green "connected".
+
 ## 0.17.5
 - CDN screen: "Test real download and random names" runs a ~400 KB download through the best saved routes and through random names under the domain (adds a proxied wildcard DNS record with the user's token if missing), and reports bytes and time per route. Shows whether a route only carries tiny replies.
 

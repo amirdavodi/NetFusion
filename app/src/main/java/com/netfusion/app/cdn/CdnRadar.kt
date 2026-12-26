@@ -9,13 +9,13 @@ import java.util.Collections
 import java.util.Random
 import java.util.concurrent.Executors
 
-class CdnScan(val routes: List<CdnRoute>, val outcomes: List<CdnOutcome>) {
+class CdnScan(val routes: List<CdnRoute>, val outcomes: List<CdnOutcome>, val bulkTested: Int = 0, val bulkPassed: Int = 0) {
     val diagnosis get() = diagnose(outcomes)
 }
 
 /** Best first by [CdnRoute.score]; one entry per address and port. */
 fun rankRoutes(routes: List<CdnRoute>, limit: Int = 20): List<CdnRoute> =
-    routes.distinctBy { it.ip to it.port }.sortedBy { it.score }.take(limit)
+    routes.distinctBy { it.ip to it.port }.sortedWith(compareByDescending<CdnRoute> { it.carriesDownloads }.thenByDescending { if (it.carriesDownloads) it.kbps else 0 }.thenBy { it.score }).take(limit)
 
 object CdnRadar {
     private fun <T, R> parallelMap(items: List<T>, threads: Int, cancelled: () -> Boolean, work: (T) -> R, each: (R) -> Unit): List<R> {
@@ -41,7 +41,7 @@ object CdnRadar {
     fun scan(
         cfg: CdnConfig, network: Network?, seed: List<String> = emptyList(), random: Random = Random(),
         scheme: String = "https", candidates: List<String>? = null,
-        onProgress: (Progress) -> Unit = {}, cancelled: () -> Boolean = { false }
+        onProgress: (Progress) -> Unit = {}, cancelled: () -> Boolean = { false }, bulk: Boolean = true
     ): CdnScan {
         val ips = candidates ?: (seed + Cdn.sample(150, random)).distinct()
         var done = 0
@@ -60,8 +60,19 @@ object CdnRadar {
                 .getOrElse { CdnOutcome(ip, port, null, null, it.message) }
         }) { r -> synchronized(this) { done++; if (r.route != null) passed++; onProgress(Progress(2, done, jobs.size, passed)) } }
 
-        val routes = rankRoutes((phase1 + phase2).mapNotNull { it.route }, 20)
-        return CdnScan(routes, phase1 + phase2)
+        val small = rankRoutes((phase1 + phase2).mapNotNull { it.route }, 40)
+        if (!bulk || cancelled()) return CdnScan(small.take(20), phase1 + phase2)
+
+        // Phase 3: a tiny reply getting through says little (many routes carry the 204 and then stall), so the 30 best are
+        // asked for a real ~300 KB download; routes that deliver it come first, fastest first.
+        val toTest = small.take(30)
+        done = 0; passed = 0
+        val phase3 = parallelMap(toTest, 4, cancelled, { r ->
+            val b = runCatching { CdnProbe.bulk(cfg.host, cfg.uuid, r.ip, r.port, network, wantBytes = 300_000, timeoutMs = 7_000, scheme = scheme) }.getOrNull()
+            r.copy(kbps = if (b != null && b.bytes >= 300_000) (b.bytes * 8 / maxOf(b.ms, 1)) else 0)
+        }) { r -> synchronized(this) { done++; if (r.carriesDownloads) passed++; onProgress(Progress(3, done, toTest.size, passed)) } }
+        val routes = rankRoutes(phase3 + small.drop(30), 20)
+        return CdnScan(routes, phase1 + phase2, phase3.size, phase3.count { it.carriesDownloads })
     }
 }
 
