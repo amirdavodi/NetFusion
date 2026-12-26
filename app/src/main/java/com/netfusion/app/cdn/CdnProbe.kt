@@ -99,7 +99,7 @@ object CdnProbe {
     }
 
     /** What a sustained download through one CDN route looked like: [bytes] received, [ms] until they stopped growing or the time ran out. */
-    data class Bulk(val bytes: Long, val ms: Long, val firstByteMs: Long?, val error: String?)
+    data class Bulk(val bytes: Long, val ms: Long, val firstByteMs: Long?, val error: String?, val head: String = "")
 
     /**
      * Like [probe], but downloads about [wantBytes] from a plain-HTTP test file through the tunnel. A route that only
@@ -121,6 +121,7 @@ object CdnProbe {
         val firstAt = AtomicLong(0)
         val lastAt = AtomicLong(0)
         val failure = arrayOfNulls<String>(1)
+        val headText = StringBuilder()
         val done = CountDownLatch(1)
         val file = "cachefly.cachefly.net"
         val request = "GET /10mb.test HTTP/1.1\r\nHost: $file\r\nConnection: close\r\n\r\n".toByteArray()
@@ -130,6 +131,7 @@ object CdnProbe {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 val now = System.nanoTime()
                 firstAt.compareAndSet(0, now); lastAt.set(now)
+                synchronized(headText) { if (headText.length < 160) headText.append(String(bytes.toByteArray(), Charsets.ISO_8859_1).take(160).replace(Regex("[^\\x20-\\x7e]"), ".")) }
                 if (total.addAndGet(bytes.size.toLong()) >= wantBytes) done.countDown()
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = done.countDown()
@@ -141,7 +143,7 @@ object CdnProbe {
         try {
             done.await(timeoutMs, TimeUnit.MILLISECONDS)
             val end = if (lastAt.get() > 0) lastAt.get() else System.nanoTime()
-            return Bulk(total.get(), (end - started) / 1_000_000, if (firstAt.get() > 0) (firstAt.get() - started) / 1_000_000 else null, failure[0])
+            return Bulk(total.get(), (end - started) / 1_000_000, if (firstAt.get() > 0) (firstAt.get() - started) / 1_000_000 else null, failure[0], synchronized(headText) { headText.toString().take(160) })
         } finally {
             socket.cancel(); http.dispatcher.executorService.shutdown(); http.connectionPool.evictAll()
         }
