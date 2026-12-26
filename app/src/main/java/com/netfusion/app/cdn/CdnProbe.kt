@@ -123,8 +123,8 @@ object CdnProbe {
         val failure = arrayOfNulls<String>(1)
         val headText = StringBuilder()
         val done = CountDownLatch(1)
-        val file = "cachefly.cachefly.net"
-        val request = "GET /10mb.test HTTP/1.1\r\nHost: $file\r\nConnection: close\r\n\r\n".toByteArray()
+        val file = "ipv4.download.thinkbroadband.com"
+        val request = "GET /10MB.zip HTTP/1.1\r\nHost: $file\r\nConnection: close\r\n\r\n".toByteArray()
         val first = Cdn.vlessRequest(uuid, file, 80, request).toByteString()
         val socket = http.newWebSocket(Request.Builder().url("$scheme://$host:$port${Cdn.path(uuid)}").build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(first) }
