@@ -121,6 +121,9 @@ jobs:
       - name: Xray log (only when something failed)
         if: failure()
         run: sudo journalctl -u xray -n 30 --no-pager || true
+      - name: Bulk probe details (only when something failed)
+        if: failure()
+        run: cat /tmp/nf-bulk.txt || true
       - name: Real-client test details (only when something failed)
         if: failure()
         run: |

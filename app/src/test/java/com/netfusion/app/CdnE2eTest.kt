@@ -23,6 +23,7 @@ class CdnE2eTest {
 
     @Test fun aRealDownloadComesThroughOnTheFirstPort() {
         val b = CdnProbe.bulk("nf-test.example.com", uuid, "127.0.0.1", 8443, null, wantBytes = 400_000, timeoutMs = 20_000, trustAny = true)
+        java.io.File("/tmp/nf-bulk.txt").writeText("bytes=${b.bytes} ms=${b.ms} first=${b.firstByteMs} error=${b.error}")
         assertTrue("only ${b.bytes} bytes arrived (${b.error})", b.bytes >= 400_000)
     }
 
