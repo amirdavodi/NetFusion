@@ -40,7 +40,7 @@ suspend fun runDiagnostics(context: Context): List<String> = withContext(Dispatc
     out += get("Page https://www.google.com/", "https://www.google.com/")
     val t0 = System.nanoTime()
     out += try {
-        client.newCall(Request.Builder().url("https://proof.ovh.net/files/10Mb.dat").build()).execute().use { r ->
+        client.newCall(Request.Builder().url("https://speedtest.tele2.net/10MB.zip").build()).execute().use { r ->
             var n = 0L; val buf = ByteArray(32 * 1024); val s = r.body!!.byteStream()
             while (true) { val k = s.read(buf); if (k < 0) break; n += k }
             "Download 1 MB file: HTTP ${r.code}, $n bytes (${ms(t0)} ms)"

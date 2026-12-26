@@ -126,11 +126,10 @@ jobs:
         run: |
           python3 - <<'PY' || true
           import re,html,glob
-          for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.CdnXrayClientTest.xml'):
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
               t=open(f).read()
               for m in re.finditer(r'<failure message="(.*?)" type', t, re.S):
-                  print(html.unescape(m.group(1))[:2500]); print('=====')
-                  break
+                  print(f, html.unescape(m.group(1))[:1500]); print('=====')
           PY
       - name: Show whether the SSH and CDN tests really ran
         if: always()
