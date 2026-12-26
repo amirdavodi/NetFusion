@@ -136,7 +136,7 @@ jobs:
           PY
       - name: Show whether the SSH and CDN tests really ran
         if: always()
-        run: grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Ssh*.xml app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Cdn*.xml || true
+        run: grep -ho '<testsuite [^>]*' app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Ssh*.xml app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Cdn*.xml app/build/test-results/testDebugUnitTest/TEST-com.netfusion.app.Free*.xml || true
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
