@@ -141,6 +141,10 @@ class Store(context: Context) {
     fun cdnRoutes(networkKey: String): List<CdnRoute> = routesFromJson(p.getString("cdn_routes_$networkKey", null))
     fun setCdnRoutes(networkKey: String, routes: List<CdnRoute>) = p.edit().putString("cdn_routes_$networkKey", routesToJson(routes)).apply()
 
+    /** The free servers measured on one network, best first. */
+    fun freeServers(networkKey: String): List<com.netfusion.app.free.FreeEntry> = com.netfusion.app.free.freeFromJson(p.getString("free_$networkKey", null))
+    fun setFreeServers(networkKey: String, list: List<com.netfusion.app.free.FreeEntry>) = p.edit().putString("free_$networkKey", com.netfusion.app.free.freeToJson(list)).apply()
+
     /** SSH host keys the user confirmed: "host:port" -> `SHA256:` fingerprint. Public information, not a secret. */
     fun pinnedHostKey(hostPort: String): String? = p.getString("ssh_key_$hostPort", null)
     fun pinHostKey(hostPort: String, fingerprint: String) = p.edit().putString("ssh_key_$hostPort", fingerprint).apply()

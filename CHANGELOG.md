@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+- Free servers (automatic): the app downloads public lists of free servers, tests a random sample of 240 with the real core on the network in use (a 204 request, then a real ~300 KB download, because many servers carry the tiny reply and stall), keeps the best per network and connects to the best by itself, trying the next ones if it fails. One Xray instance tests 40 servers at once, each behind its own local port.
+- The servers are run by strangers: HTTPS stays private, unencrypted traffic does not; the card says so.
+
 ## 0.17.8
 - CDN mode on a network where the radar measured that every Cloudflare route stalls on a real download now connects through the user's own direct server (Reality) first, instead of a green but empty CDN tunnel. Research: Cloudflare's community and reports describe carriers (IR-MCI seen at ~63-67 KB) cutting Cloudflare flows after a few tens of KB, whatever the transport.
 

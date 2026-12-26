@@ -46,7 +46,7 @@ object XrayConfig {
         withTail(JSONArray().put(proxy(install, route, earlyData)), route.fragment)
 
     /** A normal VLESS server (Reality, TLS or plain), addressed by [address] (already resolved before the VPN exists). */
-    private fun serverProxy(link: ServerLink, address: String, fragment: Boolean): JSONObject {
+    internal fun serverProxy(link: ServerLink, address: String, fragment: Boolean, tag: String = "proxy"): JSONObject {
         val stream = JSONObject().put("network", link.network)
         when (link.security) {
             "reality" -> stream.put("security", "reality").put("realitySettings", JSONObject()
@@ -64,7 +64,7 @@ object XrayConfig {
         }
         if (fragment && link.security == "tls") stream.put("sockopt", JSONObject().put("dialerProxy", "fragment"))
         val user = JSONObject().put("id", link.uuid).put("encryption", "none").also { if (link.flow.isNotEmpty()) it.put("flow", link.flow) }
-        return JSONObject().put("tag", "proxy").put("protocol", "vless")
+        return JSONObject().put("tag", tag).put("protocol", "vless")
             .put("settings", user.put("address", address).put("port", link.port)) // Xray 26+: flat settings, no "vnext"
             .put("streamSettings", stream)
     }
@@ -101,6 +101,22 @@ object XrayConfig {
         JSONObject().put("tag", "tun").put("port", 0).put("protocol", "tun")
             .put("settings", JSONObject().put("name", "xray0").put("mtu", 1500)).put("sniffing", sniffing())
     )
+
+    /**
+     * One Xray instance that tests many servers at once: server k is reachable only through the local SOCKS port
+     * [basePort]+k (no authentication, 127.0.0.1, alive for the seconds of the test). No VPN is involved.
+     */
+    fun batchTest(links: List<ServerLink>, basePort: Int): String {
+        val outs = JSONArray(); val ins = JSONArray(); val rules = JSONArray()
+        links.forEachIndexed { k, link ->
+            outs.put(serverProxy(link, link.host, false, "o$k"))
+            ins.put(JSONObject().put("tag", "i$k").put("listen", "127.0.0.1").put("port", basePort + k).put("protocol", "socks")
+                .put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
+            rules.put(JSONObject().put("type", "field").put("inboundTag", arr("i$k")).put("outboundTag", "o$k"))
+        }
+        return JSONObject().put("log", JSONObject().put("loglevel", "none")).put("inbounds", ins).put("outbounds", outs)
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules)).toString()
+    }
 
     /** Only the local SOCKS port: used to measure a route without starting the VPN. */
     fun probe(install: Install, route: Route, check: SocksCheck, log: String? = null): String =

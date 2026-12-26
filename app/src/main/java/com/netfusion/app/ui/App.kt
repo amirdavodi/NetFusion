@@ -33,7 +33,7 @@ fun NetFusionApp(store: Store, secrets: SecretStore) {
             )
         ) {
             // "Ready" = there is something to connect through: a server, or an installed Worker.
-            val ready = key(tick) { store.install != null || store.servers().isNotEmpty() || store.cdn() != null }
+            val ready = key(tick) { store.install != null || store.servers().isNotEmpty() || store.cdn() != null || store.activeServer == com.netfusion.app.free.FREE_MARKER }
             val changed: () -> Unit = { tick++ }
             Scaffold(
                 containerColor = Bg,

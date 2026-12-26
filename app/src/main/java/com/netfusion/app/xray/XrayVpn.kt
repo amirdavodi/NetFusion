@@ -47,8 +47,11 @@ class XrayVpn : VpnService() {
         val store = Store(this)
         val here = com.netfusion.app.radar.currentNetwork(this)
         val cdn = if (store.activeServer == com.netfusion.app.cdn.Cdn.MARKER) store.cdn() else null
-        val server = if (cdn != null) null else store.activeServerLink()
-        if (cdn == null && server == null && store.install == null) return fail("no server is set up")
+        val freeMode = store.activeServer == com.netfusion.app.free.FREE_MARKER
+        val free = if (freeMode) here?.let { store.freeServers(it.key) }.orEmpty().take(5).mapNotNull { runCatching { parseVless(it.raw) }.getOrNull() } else emptyList()
+        if (freeMode && free.isEmpty()) return fail("no free server was measured on this network yet: open Servers and search")
+        val server = if (cdn != null || freeMode) null else store.activeServerLink()
+        if (cdn == null && !freeMode && server == null && store.install == null) return fail("no server is set up")
         // CDN mode: the three best routes measured on this network, then the plain name as the last resort. If a route
         // does not pass the end-to-end check below, the next one is tried by itself.
         val attempts: List<ServerLink?> = if (cdn != null) {
@@ -60,7 +63,7 @@ class XrayVpn : VpnService() {
             // server (Reality) goes first when there is one; the CDN routes stay as the fallback.
             val direct = store.servers().firstOrNull { it.security == "reality" }
             if (direct != null && saved.isNotEmpty() && saved.none { it.carriesDownloads } && saved.any { it.kbps == 0L }) listOf<ServerLink?>(direct) + viaCdn else viaCdn
-        } else listOf(server)
+        } else if (freeMode) free else listOf(server)
         // Keep every attempt's reason: the last one alone (usually the plain-name fallback) would hide why the best routes failed.
         val errors = mutableListOf<String>()
         if (cdn != null && here == null) errors += "no network was found to pick routes for"

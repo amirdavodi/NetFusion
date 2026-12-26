@@ -128,6 +128,8 @@ fun ServersScreen(store: Store, onChanged: () -> Unit, openWorker: () -> Unit, o
             }
         }
 
+        FreeServersCard(store, onChanged = { version++; onChanged() })
+
         SshSetupCard(store, onAdded = { version++; onChanged() })
 
         Card {
