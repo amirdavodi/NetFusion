@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.17.7
+- Server setup can get a real Let's Encrypt certificate for the CDN host name (HTTP-01 through Cloudflare's proxy, auto-renewing); the CDN screen has a card for it. If issuing fails, the self-signed certificate stays.
+
 ## 0.17.6
 - The CDN radar now measures what matters. Field test: every route carried the tiny 204 reply and then stalled after ~80 KB (also with random names), so the old ranking picked routes that cannot carry traffic. Step 3 downloads ~300 KB through the 30 best routes; routes that deliver it come first (fastest first), stalling routes are marked, and if none delivers, the app says so instead of showing a green "connected".
 

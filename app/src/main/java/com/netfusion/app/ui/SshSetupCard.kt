@@ -78,7 +78,7 @@ fun SshSetupCard(store: Store, onAdded: () -> Unit, activate: Boolean = true) {
         if (problem != null) { failed = true; message = problem; return }
         running = true; failed = false; message = null; tail = emptyList(); log = emptyList()
         pending = "$h:$sp"
-        val target = SshTarget(h, sp!!, u, password, vp!!)
+        val target = SshTarget(h, sp!!, u, password, vp!!, store.cdn()?.host)
         scope.launch {
             val script = withContext(Dispatchers.IO) { context.assets.open("install.sh").bufferedReader().readText() }
             val r = runSshInstall(target, script, store.pinnedHostKey(pending)) { line -> log = (log + line).takeLast(6) }

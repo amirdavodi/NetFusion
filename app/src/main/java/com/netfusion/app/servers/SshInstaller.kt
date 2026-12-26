@@ -17,7 +17,7 @@ import java.security.MessageDigest
 import java.util.Base64
 
 /** Where to log in. [password] is only used for this one login: it is never written to disk or to a log. */
-class SshTarget(val host: String, val port: Int, val user: String, val password: String, val vpnPort: Int)
+class SshTarget(val host: String, val port: Int, val user: String, val password: String, val vpnPort: Int, val cdnHost: String? = null)
 
 enum class SshProblem { UNREACHABLE, AUTH, SCRIPT, NO_LINK, OTHER }
 
@@ -55,9 +55,12 @@ fun isValidSshUser(user: String) = USER_RE.matches(user)
  * The remote command: run the uploaded script, delete it, and keep its exit code.
  * Not root: `sudo -S` reads the password from the standard input the app supplies (never from the command line).
  */
-fun installCommand(user: String, vpnPort: Int): String {
-    val run = if (user == "root") "NF_APP=1 PORT=$vpnPort bash $REMOTE_SCRIPT"
-    else "sudo -S -p '' env NF_APP=1 PORT=$vpnPort bash $REMOTE_SCRIPT"
+fun installCommand(user: String, vpnPort: Int, cdnHost: String? = null): String {
+    // Only a plain host name is passed on: it ends up in a shell command.
+    val host = cdnHost?.takeIf { Regex("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?").matches(it) }
+    val env = "NF_APP=1 PORT=$vpnPort" + (host?.let { " NF_CDN_HOST=$it" } ?: "")
+    val run = if (user == "root") "$env bash $REMOTE_SCRIPT"
+    else "sudo -S -p '' env $env bash $REMOTE_SCRIPT"
     return "$run 2>&1; rc=\$?; rm -f $REMOTE_SCRIPT; exit \$rc"
 }
 
@@ -151,7 +154,7 @@ suspend fun runSshInstall(t: SshTarget, script: String, pinned: String?, onLine:
 
         val lines = ArrayList<String>()
         val stdin = if (t.user == "root") null else (t.password + "\n").toByteArray(Charsets.UTF_8)
-        val code = exec(session, installCommand(t.user, t.vpnPort), stdin) { line ->
+        val code = exec(session, installCommand(t.user, t.vpnPort, t.cdnHost), stdin) { line ->
             lines += line
             if (!isSecretLine(line)) onLine(line)
         }

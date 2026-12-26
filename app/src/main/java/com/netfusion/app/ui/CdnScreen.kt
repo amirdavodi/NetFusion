@@ -337,6 +337,11 @@ fun CdnScreen(store: Store, secrets: SecretStore, onChanged: () -> Unit) {
                     }
                     if (d == CdnDiagnosis.ORIGIN_DOWN || d == CdnDiagnosis.PATH || directWorks == false)
                         SshSetupCard(store, onAdded = { version++; onChanged() }, activate = false)
+                    Title(tr("Real TLS certificate on the server", "گواهی TLS واقعی روی سرور"))
+                    Note(tr("Gets a Let's Encrypt certificate for ${c.host} on your server (it works while the Cloudflare proxy is on) and renews it by itself. Run the server setup below again; if it fails the old certificate stays.",
+                        "برای ${c.host} روی سرورت یک گواهی واقعی Let's Encrypt می‌گیرد (با روشن بودن پروکسی کلودفلر هم کار می‌کند) و خودش تمدید می‌کند. نصب سرور را پایین دوباره اجرا کن؛ اگر نشد گواهی قبلی می‌ماند."))
+                    if (!(d == CdnDiagnosis.ORIGIN_DOWN || d == CdnDiagnosis.PATH || directWorks == false))
+                        SshSetupCard(store, onAdded = { version++; onChanged() }, activate = false)
                 }
             }
         }

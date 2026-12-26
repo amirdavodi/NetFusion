@@ -75,4 +75,12 @@ class SshInstallerTest {
         assertEquals(HostKeyRepository.CHANGED, other.check("h", blob))
         assertEquals(fp, other.seen)
     }
+
+    @Test fun theCdnHostIsPassedOnlyWhenItIsAPlainHostName() {
+        assertTrue(installCommand("root", 443, "nf-abc12.example.com").contains("NF_CDN_HOST=nf-abc12.example.com"))
+        assertTrue(installCommand("ubuntu", 443, "nf-abc12.example.com").contains("env NF_APP=1 PORT=443 NF_CDN_HOST=nf-abc12.example.com"))
+        assertFalse(installCommand("root", 443, "a.com; rm -rf /").contains("NF_CDN_HOST"))
+        assertFalse(installCommand("root", 443, "$(id).com").contains("NF_CDN_HOST"))
+        assertFalse(installCommand("root", 443, null).contains("NF_CDN_HOST"))
+    }
 }

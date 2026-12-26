@@ -92,6 +92,26 @@ if [ ! -f "$DIR/nf-cdn.key" ] || [ ! -f "$DIR/nf-cdn.crt" ]; then
 fi
 chmod 644 "$DIR/nf-cdn.key" "$DIR/nf-cdn.crt" # Xray runs as an unprivileged user and must read them
 
+# Optional: a real certificate (Let's Encrypt) for the CDN host name instead of the self-signed one. It works while Cloudflare's
+# proxy is on, because Cloudflare passes the validation request on port 80 to this server. If anything fails the self-signed
+# certificate stays (Cloudflare "Full" accepts it).
+if [ -n "${NF_CDN_HOST:-}" ]; then
+  echo "Getting a real TLS certificate for $NF_CDN_HOST ..."
+  command -v certbot >/dev/null 2>&1 || apt-get install -y certbot >/dev/null 2>&1 || true
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null || true; fi
+  if command -v certbot >/dev/null 2>&1 && certbot certonly --standalone --preferred-challenges http -d "$NF_CDN_HOST" \
+       --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring \
+       --deploy-hook "cp \"\$RENEWED_LINEAGE/fullchain.pem\" $DIR/nf-cdn.crt && cp \"\$RENEWED_LINEAGE/privkey.pem\" $DIR/nf-cdn.key && chmod 644 $DIR/nf-cdn.crt $DIR/nf-cdn.key && systemctl restart xray" >/tmp/netfusion-certbot.log 2>&1 \
+     && [ -f "/etc/letsencrypt/live/$NF_CDN_HOST/fullchain.pem" ]; then
+    cp "/etc/letsencrypt/live/$NF_CDN_HOST/fullchain.pem" "$DIR/nf-cdn.crt"
+    cp "/etc/letsencrypt/live/$NF_CDN_HOST/privkey.pem" "$DIR/nf-cdn.key"
+    chmod 644 "$DIR/nf-cdn.crt" "$DIR/nf-cdn.key"
+    echo "TLS certificate for $NF_CDN_HOST installed (Let's Encrypt, renews by itself)."
+  else
+    echo "Could not get a certificate for $NF_CDN_HOST (the self-signed one stays): $(tail -n 3 /tmp/netfusion-certbot.log 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+  fi
+fi
+
 [ -f "$CFG" ] && ! grep -q netfusion-server "$CFG" && cp "$CFG" "$CFG.before-netfusion"
 cat > "$CFG" <<JSON
 {
