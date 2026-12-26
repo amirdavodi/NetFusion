@@ -68,6 +68,11 @@ class Store(context: Context) {
         get() = p.getLong("sub_at", 0)
         set(v) = p.edit().putLong("sub_at", v).apply()
 
+    /** CDN mode: share one WebSocket between connections (faster new connections, but one slow flow can hold the others back). */
+    var cdnMux: Boolean
+        get() = p.getBoolean("cdn_mux", true)
+        set(v) = p.edit().putBoolean("cdn_mux", v).apply()
+
     /** TLS fragmenting of the first packets, like the Nova clients. */
     var fragment: Boolean
         get() = p.getBoolean("fragment", true)

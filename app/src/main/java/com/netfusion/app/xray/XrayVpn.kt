@@ -105,7 +105,9 @@ class XrayVpn : VpnService() {
             val config = if (server != null) XrayConfig.vpnServer(server, address,
                 // CDN mode: Iran's DPI reassembles fragmented TLS hellos (net4people/bbs#628) and fragmenting made this route never connect, so it stays off here.
                 fragment = store.fragment && store.activeServer != com.netfusion.app.cdn.Cdn.MARKER, log = log, dns = dns,
-                mux = store.activeServer == com.netfusion.app.cdn.Cdn.MARKER)
+                mux = store.activeServer == com.netfusion.app.cdn.Cdn.MARKER && store.cdnMux,
+                // CDN mode keeps a detailed core log on the phone (overwritten at every start) so the diagnosis can show why a connection failed.
+                logLevel = if (store.activeServer == com.netfusion.app.cdn.Cdn.MARKER) "info" else "warning")
                 else XrayConfig.vpn(install!!, resolved, log, dns, earlyData = store.earlyData && store.workerV >= com.netfusion.app.cloudflare.WORKER_VERSION)
             Nfxray.start(config, pfd.fd.toLong(), protector)
         } catch (e: Exception) {

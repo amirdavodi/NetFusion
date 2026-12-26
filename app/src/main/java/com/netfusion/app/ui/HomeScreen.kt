@@ -30,6 +30,7 @@ import com.netfusion.app.xray.XrayVpn
 import com.netfusion.app.xray.SpeedResult
 import com.netfusion.app.xray.runSiteTests
 import com.netfusion.app.xray.runSpeedTest
+import com.netfusion.app.xray.runDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +46,8 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
     var sites by remember { mutableStateOf<List<SiteResult>?>(null) }
     var testing by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf<SpeedResult?>(null) }
+    var diag by remember { mutableStateOf<List<String>?>(null) }
+    var diagBusy by remember { mutableStateOf(false) }
     var measuring by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var scanText by remember { mutableStateOf("") }
@@ -169,6 +172,11 @@ fun HomeScreen(store: Store, goRoutes: () -> Unit) {
                 if (testing) tr("Testing sites…", "در حال تست سایت‌ها…") else tr("Test blocked sites", "تست سایت‌های فیلترشده"),
                 enabled = !testing, onClick = { testing = true; scope.launch { sites = runSiteTests(); testing = false } }
             )
+            SecondaryButton(
+                if (diagBusy) tr("Diagnosing…", "در حال تشخیص…") else tr("Full diagnosis", "تشخیص کامل"),
+                enabled = !diagBusy, onClick = { diagBusy = true; scope.launch { diag = runDiagnostics(context); diagBusy = false } }
+            )
+            diag?.forEach { line -> Text(line, color = if (line.contains("FAILED")) Red else White, fontSize = 11.sp) }
             sites?.forEach { r ->
                 Text(
                     (if (r.reachable) "✓ " else "✗ ") + r.host + " — " + (if (r.reachable) "HTTP ${r.code}, ${r.ms} ms" else r.error),

@@ -69,8 +69,8 @@ object XrayConfig {
             .put("streamSettings", stream)
     }
 
-    private fun common(outbounds: JSONArray, inbounds: JSONArray, log: String?, dns: List<String> = DEFAULT_DNS) = JSONObject()
-        .put("log", JSONObject().put("loglevel", "warning").also { if (log != null) it.put("error", log) })
+    private fun common(outbounds: JSONArray, inbounds: JSONArray, log: String?, dns: List<String> = DEFAULT_DNS, logLevel: String = "warning") = JSONObject()
+        .put("log", JSONObject().put("loglevel", logLevel).also { if (log != null) it.put("error", log) })
         // FakeDNS: apps get a temporary address and Xray sends the site's NAME to the Worker, which resolves it itself.
         // So lookups never cost a Worker connection and a poisoned local DNS cannot matter. Real DNS (over TCP through
         // the Worker, not 1.1.1.1 because the Worker cannot reach Cloudflare's own addresses) is only the fallback.
@@ -91,8 +91,8 @@ object XrayConfig {
         common(outbounds(install, route, earlyData), tunInbound(), log, dns).toString()
 
     /** The VPN through a normal VLESS server instead of the Worker. */
-    fun vpnServer(link: ServerLink, address: String, fragment: Boolean, log: String? = null, dns: List<String> = DEFAULT_DNS, mux: Boolean = false): String =
-        common(withTail(JSONArray().put(serverProxy(link, address, fragment).also { if (mux) it.put("mux", muxSettings()) }), fragment && link.security == "tls"), tunInbound(), log, dns).toString()
+    fun vpnServer(link: ServerLink, address: String, fragment: Boolean, log: String? = null, dns: List<String> = DEFAULT_DNS, mux: Boolean = false, logLevel: String = "warning"): String =
+        common(withTail(JSONArray().put(serverProxy(link, address, fragment).also { if (mux) it.put("mux", muxSettings()) }), fragment && link.security == "tls"), tunInbound(), log, dns, logLevel).toString()
 
     /** Many connections share one WebSocket: a fresh connection no longer pays for a new TLS + WebSocket handshake through the CDN. */
     fun muxSettings() = JSONObject().put("enabled", true).put("concurrency", 8).put("xudpConcurrency", 16).put("xudpProxyUDP443", "reject")

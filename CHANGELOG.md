@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.4
+- New "Full diagnosis" button (home, when connected): name lookups, raw-IP requests, 8 parallel connections, a page, a 1 MB download and the core's error lines, each with real timings, so a screenshot shows where the chain breaks.
+- CDN mode keeps the Xray core log at "info" (local file, overwritten at every start) so errors are visible.
+- Settings switch for Mux in CDN mode, to compare with and without it.
+
 ## 0.17.3
 - CDN mode no longer fragments the TLS hello (it made the route fail to connect; reports say Iran's DPI reassembles fragments).
 - CDN mode multiplexes connections over one WebSocket (mux) so a fresh connection no longer pays a full TLS+WebSocket handshake through the CDN. A real-client CI test sends 12 parallel requests through it.

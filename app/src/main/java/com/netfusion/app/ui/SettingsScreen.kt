@@ -25,6 +25,7 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
     val context = LocalContext.current
     var auto by remember { mutableStateOf(store.autoConnect) }
     var fragment by remember { mutableStateOf(store.fragment) }
+    var cdnMux by remember { mutableStateOf(store.cdnMux) }
     var early by remember { mutableStateOf(store.earlyData) }
     var dns1 by remember { mutableStateOf(store.dns1) }
     var dns2 by remember { mutableStateOf(store.dns2) }
@@ -48,6 +49,10 @@ fun SettingsScreen(store: Store, persian: Boolean, onLanguage: (Boolean) -> Unit
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = fragment, onCheckedChange = { fragment = it; store.fragment = it })
                 Text(tr("Fragment the TLS hello (helps against filtering)", "تکه‌تکه کردن TLS (برای عبور از فیلتر)"), color = White)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = cdnMux, onCheckedChange = { cdnMux = it; store.cdnMux = it })
+                Text(tr("Cloudflare CDN: share one connection (Mux)", "CDN کلودفلر: اشتراک یک اتصال (Mux)"), color = White)
             }
             Note(tr("Not used in Cloudflare CDN mode: it made that route fail to connect.", "در حالت CDN کلودفلر استفاده نمی‌شود: باعث وصل نشدن این مسیر می‌شد."))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
