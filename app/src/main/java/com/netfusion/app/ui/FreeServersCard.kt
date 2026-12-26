@@ -57,13 +57,17 @@ fun FreeServersCard(store: Store, onChanged: () -> Unit) {
                     val tested = FreeTester.test(candidates, net.network) { done, total, working ->
                         progress = t("Tested $done/$total, $working carry real downloads", "تست‌شده $done/$total، $working سرور دانلود واقعی را نگه می‌دارند")
                     }
-                    val ranked = rankFree(tested + store.freeServers(net.key))
+                    val ranked = rankFree(tested.entries + store.freeServers(net.key))
                     store.setFreeServers(net.key, ranked)
-                    all.size to ranked
+                    Triple(all.size, ranked, tested)
                 }
                 message = when {
                     result == null -> t("Could not download any list. Check the internet connection.", "هیچ فهرستی گرفته نشد. اینترنت را بررسی کن.")
-                    result.second.none { it.carriesDownloads } -> t("None of ${result.first} servers carried a real download on this network now. Try again later: the lists change every few minutes.", "هیچ‌کدام از ${result.first} سرور روی این شبکه دانلود واقعی را نگه نداشت. بعداً دوباره امتحان کن: فهرست‌ها هر چند دقیقه عوض می‌شوند.")
+                    result.second.none { it.carriesDownloads } -> {
+                        val run = result.third
+                        t("Of ${result.first} servers, 240 were tested: ${run.entries.size} answered a small request, none carried a real download, ${run.rejected} were refused by the core" + (run.firstError?.let { " ($it)" } ?: "") + ". Try again later: the lists change every few minutes.",
+                          "از ${result.first} سرور، ۲۴۰ تا تست شد: ${run.entries.size} تا به یک درخواست کوچک جواب دادند، هیچ‌کدام دانلود واقعی را نگه نداشت، ${run.rejected} تا را هسته نپذیرفت" + (run.firstError?.let { " ($it)" } ?: "") + ". بعداً دوباره امتحان کن: فهرست‌ها هر چند دقیقه عوض می‌شوند.")
+                    }
                     else -> null
                 }
                 busy = false; version++; onChanged()

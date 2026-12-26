@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.18.1
+- Free servers: one bad link made the core refuse a whole batch of 40 and the app counted them as "dead". A refused batch is now halved until the bad links are alone, and the result says how many answered, how many carried a download and how many the core refused (with the first reason).
+
 ## 0.18.0
 - Free servers (automatic): the app downloads public lists of free servers, tests a random sample of 240 with the real core on the network in use (a 204 request, then a real ~300 KB download, because many servers carry the tiny reply and stall), keeps the best per network and connects to the best by itself, trying the next ones if it fails. One Xray instance tests 40 servers at once, each behind its own local port.
 - The servers are run by strangers: HTTPS stays private, unencrypted traffic does not; the card says so.

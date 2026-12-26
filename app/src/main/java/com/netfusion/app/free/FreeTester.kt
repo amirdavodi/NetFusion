@@ -23,16 +23,31 @@ object FreeTester {
     const val BATCH = 40
     private const val BASE_PORT = 21000
 
-    fun test(links: List<ServerLink>, network: Network?, cancelled: () -> Boolean = { false }, onProgress: (done: Int, total: Int, working: Int) -> Unit = { _, _, _ -> }): List<FreeEntry> {
+    /** What a test run found: the servers that answered, and why the core refused the ones it could not even start. */
+    class Run(val entries: List<FreeEntry>, val rejected: Int, val firstError: String?)
+
+    fun test(links: List<ServerLink>, network: Network?, cancelled: () -> Boolean = { false }, onProgress: (done: Int, total: Int, working: Int) -> Unit = { _, _, _ -> }): Run {
         val out = Collections.synchronizedList(mutableListOf<FreeEntry>())
-        var done = 0
+        var done = 0; var rejected = 0; var firstError: String? = null
         for (batch in links.chunked(BATCH)) {
             if (cancelled()) break
-            runCatching { out += testBatch(batch, network, cancelled) }
+            val r = testSplitting(batch, network, cancelled)
+            out += r.entries; rejected += r.rejected; if (firstError == null) firstError = r.firstError
             done += batch.size
             onProgress(done, links.size, out.count { it.carriesDownloads })
         }
-        return out.toList()
+        return Run(out.toList(), rejected, firstError)
+    }
+
+    /** One bad link makes the core refuse the whole configuration, so a refused batch is halved until the bad links are alone. */
+    private fun testSplitting(batch: List<ServerLink>, network: Network?, cancelled: () -> Boolean): Run {
+        if (batch.isEmpty() || cancelled()) return Run(emptyList(), 0, null)
+        return try { Run(testBatch(batch, network, cancelled), 0, null) } catch (e: Exception) {
+            if (batch.size == 1) return Run(emptyList(), 1, (e.message ?: e.javaClass.simpleName).take(160))
+            val mid = batch.size / 2
+            val a = testSplitting(batch.subList(0, mid), network, cancelled); val b = testSplitting(batch.subList(mid, batch.size), network, cancelled)
+            Run(a.entries + b.entries, a.rejected + b.rejected, a.firstError ?: b.firstError)
+        }
     }
 
     private fun testBatch(batch: List<ServerLink>, network: Network?, cancelled: () -> Boolean): List<FreeEntry> {
