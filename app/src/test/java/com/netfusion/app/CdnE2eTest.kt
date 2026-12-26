@@ -21,6 +21,11 @@ class CdnE2eTest {
         results.forEach { (port, o) -> assertNotNull("port $port: ${o.error} (HTTP ${o.httpCode})", o.route) }
     }
 
+    @Test fun aRealDownloadComesThroughOnTheFirstPort() {
+        val b = CdnProbe.bulk("nf-test.example.com", uuid, "127.0.0.1", 8443, null, wantBytes = 400_000, timeoutMs = 20_000, trustAny = true)
+        assertTrue("only ${b.bytes} bytes arrived (${b.error})", b.bytes >= 400_000)
+    }
+
     @Test fun aWrongUuidIsRefused() {
         val o = CdnProbe.probe("nf-test.example.com", "99999999-2222-3333-4444-555555555555", "127.0.0.1", 8443, null, trustAny = true, timeoutMs = 8_000)
         assertNull(o.route)

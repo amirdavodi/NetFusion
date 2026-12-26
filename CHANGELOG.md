@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.17.5
+- CDN screen: "Test real download and random names" runs a ~400 KB download through the best saved routes and through random names under the domain (adds a proxied wildcard DNS record with the user's token if missing), and reports bytes and time per route. Shows whether a route only carries tiny replies.
+
 ## 0.17.4
 - New "Full diagnosis" button (home, when connected): name lookups, raw-IP requests, 8 parallel connections, a page, a 1 MB download and the core's error lines, each with real timings, so a screenshot shows where the chain breaks.
 - CDN mode keeps the Xray core log at "info" (local file, overwritten at every start) so errors are visible.

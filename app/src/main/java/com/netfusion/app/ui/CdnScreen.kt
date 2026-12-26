@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netfusion.app.cdn.*
 import com.netfusion.app.cloudflare.CloudflareApi
+import com.netfusion.app.cdn.runCdnBulkTest
 import com.netfusion.app.cloudflare.SecretStore
 import com.netfusion.app.data.Store
 import com.netfusion.app.radar.currentNetwork
@@ -51,6 +52,8 @@ fun CdnScreen(store: Store, secrets: SecretStore, onChanged: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf<NeedsSslChange?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var bulkBusy by remember { mutableStateOf(false) }
+    var bulkLines by remember { mutableStateOf(listOf<String>()) }
     var scanText by remember { mutableStateOf("") }
     var scan by remember { mutableStateOf<CdnScan?>(null) }
     var directWorks by remember { mutableStateOf<Boolean?>(null) }
@@ -291,6 +294,17 @@ fun CdnScreen(store: Store, secrets: SecretStore, onChanged: () -> Unit) {
                         Text("${i + 1}.  ${r.ip}:${r.port}  —  " + tr("open ${r.openMs} ms, tunnel ${r.tunnelMs} ms", "باز شدن ${r.openMs} میلی‌ثانیه، تونل ${r.tunnelMs} میلی‌ثانیه"),
                             color = if (i == 0) Green else White, fontSize = 13.sp)
                     }
+                    if (routes.isNotEmpty() && !scanning) SecondaryButton(
+                        if (bulkBusy) tr("Testing real downloads…", "در حال تست دانلود واقعی…") else tr("Test real download and random names", "تست دانلود واقعی و نام تصادفی"),
+                        enabled = !bulkBusy, onClick = {
+                            bulkBusy = true; bulkLines = emptyList()
+                            scope.launch {
+                                val ran = withContext(Dispatchers.IO) { runCdnBulkTest(context, store, c, token) { l -> bulkLines = bulkLines + l } }
+                                if (!ran) bulkLines = listOf(t("Cannot test now: no network, no saved routes, or the VPN is on.", "الان نمی‌شود تست کرد: شبکه‌ای نیست، مسیری ذخیره نشده یا VPN روشن است."))
+                                bulkBusy = false
+                            }
+                        })
+                    bulkLines.forEach { Text(it, color = if (it.contains("STALLED") || it.contains("NO DATA")) Red else if (it.contains("OK:")) Green else White, fontSize = 11.sp) }
                     if (routes.isNotEmpty() && store.activeServer != Cdn.MARKER)
                         SecondaryButton(tr("Use the Cloudflare CDN", "استفاده از CDN کلودفلر"), onClick = { store.activeServer = Cdn.MARKER; version++; onChanged() })
                     if (routes.isNotEmpty() && store.activeServer == Cdn.MARKER) Note(tr("The Cloudflare CDN is the active connection. Open Home and connect.", "CDN کلودفلر اتصال فعال است. به «خانه» بروید و وصل شوید."))

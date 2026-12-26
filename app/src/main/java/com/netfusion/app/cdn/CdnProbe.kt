@@ -97,4 +97,53 @@ object CdnProbe {
             http.connectionPool.evictAll()
         }
     }
+
+    /** What a sustained download through one CDN route looked like: [bytes] received, [ms] until they stopped growing or the time ran out. */
+    data class Bulk(val bytes: Long, val ms: Long, val firstByteMs: Long?, val error: String?)
+
+    /**
+     * Like [probe], but downloads about [wantBytes] from a plain-HTTP test file through the tunnel. A route that only
+     * carries tiny replies (the 204) and then stalls shows up here as few bytes in the full time.
+     */
+    fun bulk(host: String, uuid: String, ip: String, port: Int, network: Network?, wantBytes: Long = 400_000, timeoutMs: Long = 9_000, scheme: String = "https", trustAny: Boolean = false): Bulk {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS).readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .pingInterval(0, TimeUnit.SECONDS).protocols(listOf(Protocol.HTTP_1_1))
+            .dns(object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName(ip)) })
+        if (network != null) builder.socketFactory(network.socketFactory)
+        if (trustAny) {
+            val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAnyManager), SecureRandom()) }
+            builder.sslSocketFactory(context.socketFactory, trustAnyManager).hostnameVerifier { _, _ -> true }
+        }
+        val http = builder.build()
+        val started = System.nanoTime()
+        val total = AtomicLong(0)
+        val firstAt = AtomicLong(0)
+        val lastAt = AtomicLong(0)
+        val failure = arrayOfNulls<String>(1)
+        val done = CountDownLatch(1)
+        val file = "proof.ovh.net"
+        val request = "GET /files/1Mb.dat HTTP/1.1\r\nHost: $file\r\nConnection: close\r\n\r\n".toByteArray()
+        val first = Cdn.vlessRequest(uuid, file, 80, request).toByteString()
+        val socket = http.newWebSocket(Request.Builder().url("$scheme://$host:$port${Cdn.path(uuid)}").build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(first) }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                val now = System.nanoTime()
+                firstAt.compareAndSet(0, now); lastAt.set(now)
+                if (total.addAndGet(bytes.size.toLong()) >= wantBytes) done.countDown()
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = done.countDown()
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                failure[0] = if (response != null) "HTTP ${response.code}" else (t.message ?: t.javaClass.simpleName)
+                done.countDown()
+            }
+        })
+        try {
+            done.await(timeoutMs, TimeUnit.MILLISECONDS)
+            val end = if (lastAt.get() > 0) lastAt.get() else System.nanoTime()
+            return Bulk(total.get(), (end - started) / 1_000_000, if (firstAt.get() > 0) (firstAt.get() - started) / 1_000_000 else null, failure[0])
+        } finally {
+            socket.cancel(); http.dispatcher.executorService.shutdown(); http.connectionPool.evictAll()
+        }
+    }
 }
